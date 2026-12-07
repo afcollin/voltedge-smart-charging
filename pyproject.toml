@@ -1,0 +1,17 @@
+[project]
+name = "voltedge-smart-charging"
+version = "0.1.0"
+description = "Load Management (smart charging) MVP for VoltEdge Mobility A/S"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
