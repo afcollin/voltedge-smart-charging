@@ -1,0 +1,7 @@
+site_id,name,customer_id,site_type,city,grid_capacity_kw,latitude,longitude
+VE-AAR-01,Aarhus C offentlig parkering,C-101,PUBLIC,Aarhus,120,56.15,10.2
+VE-CPH-01,"Nordlys Boligforening, Amager",C-102,RESIDENTIAL,København,80,55.67,12.57
+VE-ODE-01,ParkCity P-hus Odense Banegård,C-103,PARKING,Odense,200,55.4,10.39
+VE-KOL-01,Fjordlog depot Kolding,C-104,FLEET,Kolding,160,55.49,9.47
+VE-AAL-01,Aalborg Havnefront,C-105,PUBLIC,Aalborg,90,57.05,9.92
+VE-CPH-02,"Havnestaden, Valby",C-106,RESIDENTIAL,København,110,55.67,12.57
