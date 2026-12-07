@@ -1,5 +1,301 @@
-# VoltEdge Smart Charging
+# VoltEdge Smart Charging – Load Management MVP
 
-Eksamensprojekt (PBA Økonomi og IT, 6. semester, EK): Load Management (smart charging) for VoltEdge Mobility A/S.
+Teknisk MVP for **VoltEdge Mobility A/S** (eksamensprojekt, PBA Økonomi og IT, 6. semester, EK).
+Løsningen realiserer bounded context'en **Load Management (smart charging)**, som er VoltEdges core subdomain:
+et ladested fordeler nettilslutningens kapacitet mellem de biler, der lader, og en **ML-belastningsprognose**
+afgør, om effekten pr. bil skal begrænses i de kommende timer, så ladestedet ikke overskrider sin nettilslutning.
 
-Løsningen er under udvikling. Arbejdsgangen for gruppen står i [CLAUDE.md](CLAUDE.md).
+| | |
+|---|---|
+| Strategisk mål (casen A3) | 3 *Data-driven services* (load forecasting) og 1 *Scale operations* |
+| Udfordringer (casen A4) | A4.2 begrænset load forecasting, A4.3 spidsbelastning morgen/aften og om vinteren, A4.1 ladestandere, der ikke overholder grænsen |
+| Kritiske kapabiliteter | Load Management, Charging Session Management, Energy Data Management |
+| Bounded context | Load Management (core). Charging Session Billing og Customer & Contract er separate contexts |
+
+## Arkitektur
+
+```mermaid
+flowchart LR
+    CP["Ladestandere<br/>(via OCPP-gateway)"] -- "X-Device-Key<br/>sessioner, målinger, fejl" --> API
+    OPS["Driften / kontrolcenter"] -- "X-Operator-Key<br/>ladesteder, prognoser, events" --> API
+    subgraph LM["Load Management (FastAPI, Docker / Azure Container Apps)"]
+        API["REST API"] --> SVC["SmartChargingService<br/>(application service)"]
+        SVC --> DOM["Domæne<br/>Site-aggregat, fair_share"]
+        SVC --> FC["LoadForecastService<br/>(domain service)"]
+        FC --> ML["ML-model<br/>models/load_forecast.joblib"]
+        FC -. "fejl eller ingen model" .-> FB["Fallback<br/>sæsonbaseret gennemsnit"]
+        SVC --> REPO["Repository"]
+        REPO --> DB[("PostgreSQL<br/>sites · sessions · domain_events<br/>hourly load · forecasts")]
+    end
+    SVC -- "temperatur" --> W["Open-Meteo<br/>(fallback: normaltemperatur)"]
+    SVC -- "GridCapacityExceeded<br/>ChargePointFaulted<br/>PeakRiskDetected" --> N["Driften (Teams-webhook)"]
+    DB -. "ETL (cold path)" .-> DW[("Datawarehouse<br/>stjerneskema")]
+    DW --> PBI["Power BI"]
+```
+
+Koden følger **ports & adapters**: domænet (`app/domain`) er ren Python uden afhængighed af web-framework eller
+database. API, database, ML-model, vejr og notifikation er adaptere, der kan udskiftes.
+
+### Domænemodel
+
+```mermaid
+classDiagram
+    direction LR
+    class Site {
+        <<Aggregate Root>>
+        site_id
+        site_type: SiteType
+        grid_capacity: Power
+        location: Location
+        peak_plan: PeakPlan
+        capacity_exceeded
+        version
+        start_session()
+        end_session()
+        register_meter_value()
+        report_fault()
+        apply_peak_plan()
+        lift_peak_plan()
+    }
+    class ChargePoint {
+        <<Entity>>
+        charge_point_id
+        max_power: Power
+        vendor
+        status
+    }
+    class ChargingSession {
+        <<Entity>>
+        session_id
+        requested: Power
+        allocated: Power
+        measured: Power
+        energy: Energy
+        status
+    }
+    class Power { <<Value Object>> kw }
+    class Energy { <<Value Object>> kwh }
+    class Location { <<Value Object>> latitude longitude }
+    class PeakPlan { <<Value Object>> peak_hours session_cap reason }
+    class LoadForecastService { <<Domain Service>> forecast() }
+    class PeakRiskPolicy { <<Domain Service>> assess() }
+    class LoadForecast { <<Value Object>> points source model_version }
+    class DomainEvent { <<Domain Event>> event_type payload causation_id }
+
+    Site "1" *-- "1..*" ChargePoint
+    Site "1" *-- "0..*" ChargingSession : aktive
+    Site --> PeakPlan
+    Site ..> DomainEvent : rejser
+    LoadForecastService ..> LoadForecast : laver
+    PeakRiskPolicy ..> PeakPlan : beslutter
+    ChargingSession --> ChargePoint
+```
+
+**Invarianter** (håndhæves kun i aggregatet `Site`, se `app/domain/model.py`):
+1. Summen af tildelt effekt overstiger aldrig nettilslutningens kapacitet.
+2. Hver aktiv session får mindst 1,4 kW og aldrig mere, end den beder om.
+3. En ladestander har højst én aktiv session, og en ladestander i fejl kan ikke starte en session.
+
+Invariant 1 kræver, at alle aktive sessioner på et ladested ændres i samme transaktion. Derfor er sessionerne en
+del af aggregatet, og samtidige ændringer fanges med **optimistisk låsning** (versionsnummer på `sites`).
+
+### Datamodel (PostgreSQL)
+
+```mermaid
+erDiagram
+    sites ||--o{ charge_points : har
+    sites ||--o{ charging_sessions : har
+    charge_points ||--o{ charging_sessions : bruges_af
+    sites ||--o{ site_hourly_load : "måles pr. time"
+    sites ||--o{ load_forecasts : "får prognoser"
+    sites ||--o{ domain_events : "rejser"
+
+    sites {
+        string site_id PK
+        string customer_id "reference til CRM"
+        string site_type
+        float grid_capacity_kw
+        json peak_plan
+        int version "optimistisk låsning"
+    }
+    charge_points {
+        string charge_point_id PK
+        string site_id FK
+        float max_power_kw
+        string status
+    }
+    charging_sessions {
+        string session_id PK "OCPP transaktions-id"
+        string site_id FK
+        string charge_point_id FK "unik blandt aktive"
+        string status
+        float allocated_kw
+        float energy_kwh
+    }
+    domain_events {
+        int sequence PK
+        string event_id UK
+        string event_type
+        string site_id
+        string causation_id
+        json payload
+    }
+    site_hourly_load {
+        string site_id PK
+        datetime hour_start PK
+        float avg_kw
+    }
+    load_forecasts {
+        string forecast_id PK "= LoadForecastCreated"
+        string site_id
+        string source "model eller fallback"
+        json points
+        json peak_plan
+    }
+```
+
+`domain_events` er en **event log** (append-only), ikke event sourcing: den aktuelle tilstand ligger i tabellerne
+ovenfor, og events bruges til sporbarhed (`causation_id`), notifikation, metrics og som datakilde for BI.
+
+### Prognose → beslutning → handling
+
+```mermaid
+sequenceDiagram
+    participant O as Driften
+    participant A as REST API
+    participant S as SmartChargingService
+    participant F as LoadForecastService
+    participant P as PeakRiskPolicy
+    participant Site as Site (aggregat)
+    participant DB as PostgreSQL
+    O->>A: POST /sites/VE-CPH-02/forecasts
+    A->>S: forecast_and_plan()
+    S->>DB: timebelastning de seneste 5 uger
+    S->>F: forecast(site, temperaturer, historik)
+    F-->>S: LoadForecast (model eller fallback)
+    S->>P: assess(site, forecast)
+    P-->>S: PeakPlan (timer over 90 % af kapaciteten)
+    S->>Site: apply_peak_plan() → maks. 11 kW pr. bil i spidslasttimerne
+    S->>DB: LoadForecastCreated → PeakRiskDetected → PeakPlanApplied (causation-kæde)
+    A-->>O: 201 prognose + spidslastplan
+```
+
+## Kom i gang
+
+Kræver Python 3.12 (og Docker Desktop for hele stakken).
+
+```bash
+git clone https://github.com/afcollin/voltedge-smart-charging.git
+cd voltedge-smart-charging
+python data/generate.py               # syntetiske data (ca. 10 sekunder)
+cp .env.example .env                  # Windows: copy .env.example .env
+docker compose up -d --build          # API, PostgreSQL og Adminer
+```
+
+| Hvad | Adresse |
+|---|---|
+| Swagger (interaktiv API-dokumentation) | http://localhost:8000/docs |
+| Health check | http://localhost:8000/health |
+| Adminer (se databasen) | http://localhost:8080 – System *PostgreSQL*, Server `db`, Bruger `voltedge`, Adgangskode fra `.env`, Database `voltedge` |
+
+Nøglerne står i `.env` (`DEVICE_API_KEY` og `OPERATOR_API_KEY`). Med `SEED_DEMO_DATA=true` indlæses seks
+ladesteder og seks ugers belastningshistorik i en tom database.
+
+Uden Docker (SQLite):
+
+```bash
+python -m venv .venv && .venv\Scripts\activate     # Mac/Linux: source .venv/bin/activate
+pip install -r requirements-dev.txt
+uvicorn app.main:create_app --factory --reload
+```
+
+## API
+
+| Metode | Endpoint | Nøgle | Formål |
+|---|---|---|---|
+| `POST` | `/api/v1/sites` | operator | Registrér ladested med ladestandere |
+| `GET` | `/api/v1/sites`, `/api/v1/sites/{id}` | operator | Kapacitet, tildelt effekt, sessioner og spidslastplan |
+| `GET` | `/api/v1/sites/{id}/sessions` | operator | Ladesessioner (filter: `status`) |
+| `POST` | `/api/v1/sites/{id}/sessions` | device | Start session og få tildelt effekt (idempotent på `session_id`) |
+| `POST` | `/api/v1/sites/{id}/sessions/{sid}/stop` | device | Afslut session og frigiv effekt |
+| `POST` | `/api/v1/sites/{id}/meter-values` | device | Målt effekt (OCPP MeterValues) |
+| `POST` | `/api/v1/sites/{id}/charge-points/{cp}/status` | device | Fejl eller klar igen (OCPP StatusNotification) |
+| `POST` | `/api/v1/sites/{id}/forecasts` | operator | Belastningsprognose og spidslastbeslutning |
+| `GET` | `/api/v1/sites/{id}/forecasts/latest` | operator | Seneste prognose |
+| `GET` | `/api/v1/events` | operator | Domain events (filter: `site_id`, `event_type`) |
+| `GET` | `/health` | – | Health check (database, miljø, model eller fallback) |
+
+## Test
+
+```bash
+pytest --cov=app
+```
+
+| Testfil | Niveau | Hvad |
+|---|---|---|
+| `tests/test_domain.py` | unit | Invarianterne, fordelingsreglen, spidslastplan, fejl på ladestandere |
+| `tests/test_forecasting.py` | unit | Features, ML-model, fallback, spidslastbeslutning |
+| `tests/test_api.py` | integration | Hele flowet gennem API'et til databasen, idempotens, validering, causation-kæder |
+| `tests/test_security.py` | integration | Adskilte nøgler, rate limiting, sikkerhedsheadere, sikre fejlbeskeder |
+| `tests/test_concurrency.py` | integration | Optimistisk låsning: to instanser kan ikke bryde kapacitetsinvarianten |
+| `tests/test_adapters.py` | integration | Seed, indlæsning af ML-model, vejr-API med fallback, webhook |
+
+Lokalt kører integrationstestene mod SQLite. I pipelinen kører de mod en rigtig **PostgreSQL** (`TEST_DATABASE_URL`).
+
+## CI/CD og miljøer
+
+```mermaid
+flowchart LR
+    PR["Feature-branch<br/>→ pull request"] --> T["Lint + tests<br/>mod PostgreSQL"]
+    PR --> SEC["gitleaks · bandit · pip-audit"]
+    T --> B["Docker build · smoke test<br/>OWASP ZAP (DAST)"]
+    SEC --> B
+    B -- "merge til main" --> G["Image på ghcr.io<br/>sha-&lt;commit&gt;"]
+    G --> STG["Staging<br/>(automatisk)"]
+    STG -- "godkendelse" --> PROD["Production"]
+```
+
+| Miljø | Hvor | Konfiguration og adgang |
+|---|---|---|
+| dev | egen PC (Docker Compose eller SQLite) | `.env` (aldrig i git) |
+| test | GitHub Actions | GitHub Secrets/CI-værdier, flygtig PostgreSQL og Docker-stak |
+| staging | Azure Container Apps | Key Vault-referencer, egen database og egne nøgler. Deployes automatisk fra `main` |
+| production | Azure Container Apps | Egen database og egne nøgler. Samme image som staging, men først efter godkendelse |
+
+**Branching:** GitHub Flow. Hver opgave på sin egen `feature/`-branch → pull request med grøn pipeline og
+review fra et andet gruppemedlem → merge til den beskyttede `main`. Issues med acceptkriterier kobles til
+PR'er med `Closes #n`. Arbejdsgangen for gruppen står i [CLAUDE.md](CLAUDE.md).
+
+## Brug af AI i koden
+
+Koden er udviklet med **agentic coding** i [Claude Code](https://claude.com/claude-code) (model Claude Opus 5.5)
+i VS Code. Arbejdsgangen:
+
+- Hver opgave er et GitHub-issue med acceptkriterier. Issuet er agentens opgavebeskrivelse.
+- Gruppemedlemmet, der står som forfatter på en commit, har selv drevet agenten fra sin egen GitHub-konto,
+  kørt testene og fået ændringen forklaret (se [CLAUDE.md](CLAUDE.md)). Commits lavet med agenten har
+  `Co-Authored-By: Claude`, så det fremgår af historikken, hvad agenten har bidraget med.
+- Alt AI-genereret kode er kontrolleret med automatiske tests (unit, integration mod PostgreSQL, sikkerhed),
+  lint, SAST/SCA/DAST i pipelinen og review fra et andet gruppemedlem før merge.
+- ML-modellen i løsningen (belastningsprognosen) er en del af den faglige besvarelse og beskrives i rapporten,
+  ikke i AI-deklarationen.
+
+## Data
+
+Eksamensopgaven tillader syntetiske data. `data/generate.py` simulerer 23 måneders drift (januar 2025 –
+november 2026) for seks fiktive ladesteder: ankomster efter kundetype og døgn, vækst i elbiler, smart charging
+med samme fordelingsregel som domænet, fejl på ladestandere og priser. Temperaturerne er **rigtige målinger** fra
+[Open-Meteo](https://open-meteo.com) (CC BY 4.0), så sammenhængen mellem kulde og ladebehov er realistisk.
+Alle kunde- og stednavne er opdigtede.
+
+## Projektstruktur
+
+```
+app/domain/      domænemodel: aggregat, entiteter, value objects, events, domain services
+app/             application service, API, persistering, adaptere (ML, vejr, notifikation), sikkerhed
+data/            datagenerator, eksterne vejrdata og demodata
+models/          trænet ML-model (load_forecast.joblib)
+tests/           unit-, integrations-, sikkerheds-, samtidigheds- og adaptertests
+infra/           Bicep og udrulningsscript til Azure
+.github/         CI/CD, deploy pr. miljø, issue- og PR-skabeloner, Dependabot
+```
