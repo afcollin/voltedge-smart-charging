@@ -262,6 +262,43 @@ flowchart LR
 | staging | Azure Container Apps | Key Vault-referencer, egen database og egne nøgler. Deployes automatisk fra `main` |
 | production | Azure Container Apps | Egen database og egne nøgler. Samme image som staging, men først efter godkendelse |
 
+### Drift i Azure
+
+Infrastrukturen er kode i `infra/main.bicep` (fælles ressourcer) og `infra/modules/environment.bicep` (ét miljø,
+bruges til både staging og production). `infra/deploy.ps1` udruller den og sætter GitHub-variablerne.
+
+```mermaid
+flowchart LR
+    GH["GitHub Actions<br/>environment: staging / production"] -- "OIDC (ingen adgangskoder)" --> MIG["id-voltedge-github"]
+    MIG -- AcrPush --> ACR["Container Registry"]
+    MIG -- "Contributor (kun app'en)" --> STG & PRD
+    subgraph CAE["Container Apps-miljø (cae-voltedge)"]
+        STG["ca-voltedge-staging<br/>0-2 instanser"]
+        PRD["ca-voltedge-prod<br/>1-2 instanser"]
+    end
+    STG -- "id-voltedge-staging:<br/>kun staging-hemmeligheder" --> KV["Key Vault"]
+    PRD -- "id-voltedge-prod:<br/>kun production-hemmeligheder" --> KV
+    STG -- "rolle voltedge_staging" --> PG[("PostgreSQL<br/>voltedge_staging · voltedge_production")]
+    PRD -- "rolle voltedge_production" --> PG
+    STG & PRD -- stdout --> LA["Log Analytics"]
+    PRD -- metrics --> AM["Azure Monitor-alarmer → e-mail"]
+```
+
+| Princip | Sådan |
+|---|---|
+| Hemmeligheder pr. miljø | Egne API-nøgler og egen databaserolle pr. miljø. Hver app-identitet har kun læseadgang til sit eget miljøs hemmeligheder (rolle på den enkelte hemmelighed) |
+| Ingen adgangskoder i pipelinen | GitHub logger ind med OIDC (federeret identitet), kun fra GitHub Environments `staging` og `production` |
+| Build once, deploy many | Samme image (`sha-<commit>`) testes i CI, deployes til staging og derefter til production |
+| Godkendelse før production | GitHub Environment `production` kræver godkendelse (approval gate) |
+| Rollback | Hver deploy er en ny revision. `az containerapp update -n ca-voltedge-prod -g rg-voltedge-smart-charging --image <acr>/voltedge-smart-charging:sha-<forrige>` eller `git revert` på `main` |
+| Database | Kun TLS og kun trafik fra Azure. `PUBLIC` har ikke CONNECT, så staging-rollen kan ikke nå production-databasen |
+
+```powershell
+az login
+./infra/deploy.ps1 -InfraOnly    # database, Key Vault og identiteter (første gang)
+./infra/deploy.ps1               # apps, når pipelinen har publiceret et image
+```
+
 **Branching:** GitHub Flow. Hver opgave på sin egen `feature/`-branch → pull request med grøn pipeline og
 review fra et andet gruppemedlem → merge til den beskyttede `main`. Issues med acceptkriterier kobles til
 PR'er med `Closes #n`. Arbejdsgangen for gruppen står i [CLAUDE.md](CLAUDE.md).
