@@ -291,7 +291,7 @@ flowchart LR
 | Build once, deploy many | Samme image (`sha-<commit>`) testes i CI, deployes til staging og derefter til production |
 | Godkendelse før production | GitHub Environment `production` kræver godkendelse (approval gate) |
 | Rollback | Hver deploy er en ny revision. `az containerapp update -n ca-voltedge-prod -g rg-voltedge-smart-charging --image <acr>/voltedge-smart-charging:sha-<forrige>` eller `git revert` på `main` |
-| Database | Kun TLS og kun trafik fra Azure. `PUBLIC` har ikke CONNECT, så staging-rollen kan ikke nå production-databasen |
+| Database | PostgreSQL kører i polandcentral, fordi Azure manglede B1ms-kapacitet i francecentral og swedencentral (deploy.ps1 prøver regionerne i rækkefølge). Kun TLS og kun trafik fra Azure. `PUBLIC` har ikke CONNECT, så staging-rollen kan ikke nå production-databasen |
 
 ```powershell
 az login

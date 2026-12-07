@@ -9,6 +9,9 @@
 @description('Azure-region. Skal være tilladt af abonnementets policy.')
 param location string = resourceGroup().location
 
+@description('Region for PostgreSQL. Kan afvige, fordi Azure i perioder ikke har kapacitet til B1ms i alle regioner.')
+param postgresLocation string = location
+
 @description('GitHub-repo i formatet ejer/navn, som må deploye via OIDC.')
 param githubRepo string
 
@@ -122,8 +125,9 @@ resource readerOnGroupForGithub 'Microsoft.Authorization/roleAssignments@2022-04
 // --- PostgreSQL: én server, en database og en rolle pr. miljø ----------------------------------
 
 resource postgres 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
-  name: 'psql-voltedge-${suffix}'
-  location: location
+  // Regionen indgår i navnet: Azure reserverer navnet på en server, der fejlede i én region
+  name: 'psql-voltedge-${uniqueString(resourceGroup().id, postgresLocation)}'
+  location: postgresLocation
   tags: tags
   sku: {
     name: 'Standard_B1ms'

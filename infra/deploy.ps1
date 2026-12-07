@@ -20,6 +20,8 @@
 param(
     # francecentral: Azure for Students tillader kun fem EU-regioner, og PostgreSQL B1ms afvises i flere af dem
     [string]$Location = "francecentral",
+    # Regioner til PostgreSQL i prioriteret rækkefølge. Azure afviser i perioder B1ms i en region (SkuNotAvailable)
+    [string[]]$PostgresLocations = @("swedencentral", "polandcentral", "austriaeast", "francecentral"),
     [string]$ResourceGroup = "rg-voltedge-smart-charging",
     [string]$GitHubRepo = "afcollin/voltedge-smart-charging",
     # Image-tag i GHCR, der importeres første gang (pipelinen publicerer latest og sha-<commit>)
@@ -122,15 +124,29 @@ $parameters = $secrets + @{
 
 Write-Host "`n== 2/6 Infrastruktur (Bicep): registry, database, Key Vault, identiteter ==" -ForegroundColor Cyan
 Write-Host "PostgreSQL tager typisk 5-10 minutter foerste gang..."
-$outputs = Invoke-Deployment ($parameters + @{ deployApps = $false })
+# Findes serveren allerede, bruges dens region. Ellers prøves regionerne i rækkefølge.
+$existingRegion = Invoke-Optional az postgres flexible-server list --resource-group $ResourceGroup --query "[?state=='Ready'] | [0].location" -o tsv
+$candidates = if ($existingRegion) { @(($existingRegion -replace " ", "").ToLower()) } else { $PostgresLocations }
+$outputs = $null
+foreach ($candidate in $candidates) {
+    try {
+        $parameters.postgresLocation = $candidate
+        $outputs = Invoke-Deployment ($parameters + @{ deployApps = $false })
+        Write-Host "PostgreSQL kører i $candidate"
+        break
+    } catch {
+        Write-Host "PostgreSQL kunne ikke oprettes i $candidate (typisk SkuNotAvailable) - prøver næste region" -ForegroundColor Yellow
+    }
+}
+if (-not $outputs) { throw "PostgreSQL kunne ikke oprettes i nogen af regionerne: $($PostgresLocations -join ', ')" }
 $acrName = $outputs.acrName.value
 $loginServer = $outputs.acrLoginServer.value
 $postgresServer = $outputs.postgresServerName.value
 
 Write-Host "`n== 3/6 Databaseroller pr. miljoe ==" -ForegroundColor Cyan
 $myIp = (Invoke-RestMethod -Uri "https://api.ipify.org" -TimeoutSec 15).Trim()
-Invoke-Native az postgres flexible-server firewall-rule create --resource-group $ResourceGroup --name $postgresServer `
-    --rule-name deploy-script --start-ip-address $myIp --end-ip-address $myIp --only-show-errors -o none
+Invoke-Native az postgres flexible-server firewall-rule create --resource-group $ResourceGroup --server-name $postgresServer `
+    --name deploy-script --start-ip-address $myIp --end-ip-address $myIp --only-show-errors -o none
 try {
     $env:PGHOST = $outputs.postgresFqdn.value
     $env:PGADMIN = "voltedgeadmin"
@@ -143,8 +159,8 @@ try {
 } finally {
     foreach ($name in "PGADMINPASSWORD", "STAGING_DB_PASSWORD", "PRODUCTION_DB_PASSWORD") { Remove-Item "Env:$name" -ErrorAction SilentlyContinue }
     # Firewallreglen fjernes altid igen, saa databasen kun kan naas fra Azure
-    Invoke-Native az postgres flexible-server firewall-rule delete --resource-group $ResourceGroup --name $postgresServer `
-        --rule-name deploy-script --yes --only-show-errors | Out-Null
+    Invoke-Native az postgres flexible-server firewall-rule delete --resource-group $ResourceGroup --server-name $postgresServer `
+        --name deploy-script --yes --only-show-errors | Out-Null
 }
 
 if ($InfraOnly) {
