@@ -1,0 +1,31 @@
+name: Opgave
+description: En afgrænset opgave med acceptkriterier (også opgavebeskrivelsen for en agent)
+title: "[Opgave] "
+labels: ["opgave"]
+body:
+  - type: textarea
+    id: formaal
+    attributes:
+      label: Formål
+      description: Hvilket forretningsbehov løser opgaven, og hvor hører den hjemme i rapporten?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptkriterier
+    attributes:
+      label: Acceptkriterier
+      description: Konkrete og testbare punkter. Opgaven er færdig, når alle er opfyldt.
+      value: |
+        - [ ] 
+    validations:
+      required: true
+  - type: textarea
+    id: filer
+    attributes:
+      label: Filer og kontrakter
+      description: Hvilke filer må ændres/oprettes, og hvilke kontrakter skal overholdes?
+  - type: input
+    id: ansvarlig
+    attributes:
+      label: Ansvarlig
+      description: GitHub-brugernavn på den, der driver opgaven

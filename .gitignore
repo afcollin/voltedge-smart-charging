@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+# Lokale hemmeligheder og databaser
+.env
+*.db
+# Genereres af data/generate.py (deterministisk, seed 42) – kør scriptet i stedet for at committe 13 MB
+data/synthetic/
+# Eksamensopgaven og andre private filer, der ikke skal i det offentlige repo
+opgave/
+# Editor og OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
