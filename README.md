@@ -301,7 +301,7 @@ az login
 
 **Branching:** GitHub Flow. Hver opgave på sin egen `feature/`-branch → pull request med grøn pipeline og
 review fra et andet gruppemedlem → merge til den beskyttede `main`. Issues med acceptkriterier kobles til
-PR'er med `Closes #n`. Arbejdsgangen for gruppen står i [CLAUDE.md](CLAUDE.md).
+PR'er med `Closes #n`. Arbejdsgangen for gruppen står i [CLAUDE.md](CLAUDE.md) og tidsplanen i [TIDSPLAN.md](TIDSPLAN.md).
 
 ## Brug af AI i koden
 
