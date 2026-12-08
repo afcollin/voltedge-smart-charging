@@ -1,0 +1,52 @@
+# Dev-miljøet: hele løsningen lokalt.  docker compose up -d --build
+#   API + Swagger:  http://localhost:8000/docs
+#   Adminer (DB):   http://localhost:8080  (System: PostgreSQL, Server: db, Bruger: voltedge, Database: voltedge)
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: voltedge
+      POSTGRES_USER: voltedge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-voltedge-local-password}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    # Databasen udstilles ikke på værtens netværk; kun api og adminer kan nå den
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U voltedge -d voltedge"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build: .
+    image: voltedge-smart-charging:local
+    environment:
+      ENVIRONMENT: dev
+      DATABASE_URL: postgresql+psycopg://voltedge:${POSTGRES_PASSWORD:-voltedge-local-password}@db:5432/voltedge
+      DEVICE_API_KEY: ${DEVICE_API_KEY:-local-device-key}
+      OPERATOR_API_KEY: ${OPERATOR_API_KEY:-local-operator-key}
+      NOTIFY_WEBHOOK_URL: ${NOTIFY_WEBHOOK_URL:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-300}
+      WEATHER_API_ENABLED: ${WEATHER_API_ENABLED:-false}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+      METRICS_ENABLED: "true"
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  adminer:
+    image: adminer:5
+    ports:
+      - "8080:8080"
+    depends_on:
+      - db
+    restart: unless-stopped
+
+volumes:
+  db-data:

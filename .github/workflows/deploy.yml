@@ -1,0 +1,71 @@
+name: Deploy
+
+# Genbrugelig deploy til ét miljø. Kaldes fra ci-cd.yml for staging og derefter production.
+# Miljøets variabler (fx AZURE_CONTAINERAPP_NAME) og godkendelsesregler ligger i GitHub Environments:
+#   staging:    deployes automatisk, når main er grøn
+#   production: kræver godkendelse fra en anden i gruppen (approval gate)
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  packages: read
+  id-token: write # OIDC: GitHub udsteder et kortlivet token, Azure stoler på det. Ingen gemte adgangskoder
+
+jobs:
+  deploy:
+    name: ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ steps.smoke.outputs.url }}
+    concurrency: azure-${{ inputs.environment }}
+    steps:
+      - name: Log ind i Azure (OIDC, managed identity)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Flyt det testede image fra GHCR til Azure Container Registry
+        run: |
+          set -euo pipefail
+          SOURCE="ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA::7}"
+          TARGET="${{ vars.AZURE_ACR_NAME }}.azurecr.io/voltedge-smart-charging:sha-${GITHUB_SHA::7}"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker pull "$SOURCE"
+          az acr login --name "${{ vars.AZURE_ACR_NAME }}"
+          docker tag "$SOURCE" "$TARGET"
+          docker push "$TARGET"
+          echo "IMAGE=$TARGET" >> "$GITHUB_ENV"
+
+      - name: Deploy ny revision
+        run: |
+          az config set extension.use_dynamic_install=yes_without_prompt --only-show-errors
+          az containerapp update \
+            --name "${{ vars.AZURE_CONTAINERAPP_NAME }}" \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --image "$IMAGE" --output none
+
+      - name: Smoke test i ${{ inputs.environment }}
+        id: smoke
+        run: |
+          set -euo pipefail
+          APP="${{ vars.AZURE_CONTAINERAPP_NAME }}"
+          RG="${{ vars.AZURE_RESOURCE_GROUP }}"
+          for i in $(seq 1 30); do
+            LATEST=$(az containerapp show -n "$APP" -g "$RG" --query properties.latestRevisionName -o tsv)
+            READY=$(az containerapp show -n "$APP" -g "$RG" --query properties.latestReadyRevisionName -o tsv)
+            [ "$LATEST" = "$READY" ] && break
+            echo "Venter på at revision $LATEST bliver klar..."; sleep 10
+          done
+          FQDN=$(az containerapp show -n "$APP" -g "$RG" --query properties.configuration.ingress.fqdn -o tsv)
+          curl -fsS --retry 10 --retry-delay 6 --retry-all-errors "https://$FQDN/health"
+          echo
+          echo "url=https://$FQDN/docs" >> "$GITHUB_OUTPUT"
+          echo "### ${{ inputs.environment }}: https://$FQDN/docs (image sha-${GITHUB_SHA::7})" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,160 @@
+name: CI/CD
+
+# CI kører på hver pull request og på main. CD (deploy) kører kun fra main:
+#   staging automatisk → smoke test → godkendelse → production (samme image: build once, deploy many)
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint og test (unit + integration mod PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: voltedge_test
+          POSTGRES_USER: voltedge
+          POSTGRES_PASSWORD: ci-test-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U voltedge -d voltedge_test" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      # Integrationstestene kører mod en rigtig PostgreSQL, ikke kun SQLite (underviserens feedback)
+      TEST_DATABASE_URL: postgresql+psycopg://voltedge:ci-test-password@localhost:5432/voltedge_test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Lint (ruff)
+        run: ruff check .
+      - name: Unit- og integrationstests (pytest)
+        run: pytest --cov=app --cov-report=term-missing
+      - name: Valider infrastruktur som kode (Bicep)
+        if: hashFiles('infra/main.bicep') != ''
+        run: az bicep build --file infra/main.bicep --stdout > /dev/null
+
+  security:
+    name: Sikkerhedsscanning (DevSecOps)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # hele historikken, så secret scanning også finder hemmeligheder i gamle commits
+      - name: Secret scanning - hemmeligheder i git-historikken (gitleaks)
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.21.2 detect --source /repo --redact --no-banner -v
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: SAST - statisk analyse af koden (bandit)
+        run: bandit -r app -ll
+      - name: SCA - kendte sårbarheder i afhængigheder (pip-audit)
+        run: pip-audit -r requirements.txt
+
+  build:
+    name: Docker build, smoke test, DAST og publish
+    needs: [test, security]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      DEVICE_API_KEY: ci-device-key
+      OPERATOR_API_KEY: ci-operator-key
+      RATE_LIMIT_PER_MINUTE: "0" # slået fra i CI, så DAST-scanningen ikke bremses af 429-svar
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Byg og start test-miljøet (API, PostgreSQL og demodata)
+        run: docker compose up -d --build --wait db api
+
+      - name: Smoke test af flowet (session → effekt → prognose → events)
+        run: |
+          set -euo pipefail
+          API=http://localhost:8000/api/v1
+          curl -fsS http://localhost:8000/health && echo
+          curl -fsS "$API/sites/VE-CPH-02" -H "X-Operator-Key: $OPERATOR_API_KEY" > site.json
+          curl -fsS -X POST "$API/sites/VE-CPH-02/sessions" -H "X-Device-Key: $DEVICE_API_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{"session_id":"CI-SMOKE-1","charge_point_id":"CP-CPH-02-01","requested_kw":11}' | tee session.json
+          grep -q '"allocated_kw":11' session.json
+          curl -fsS -X POST "$API/sites/VE-CPH-02/forecasts?hours=24" -H "X-Operator-Key: $OPERATOR_API_KEY" | tee forecast.json
+          grep -q '"source"' forecast.json
+          curl -fsS "$API/events?site_id=VE-CPH-02&limit=5" -H "X-Operator-Key: $OPERATOR_API_KEY" | grep -q LoadForecastCreated
+
+      - name: DAST - angreb mod den kørende API (OWASP ZAP API scan)
+        run: |
+          mkdir -p zap && chmod 777 zap
+          # Scanner alle endpoints fra OpenAPI-specifikationen med begge nøgler sat på hvert kald.
+          docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-api-scan.py -t http://localhost:8000/openapi.json -f openapi -r zap-rapport.html -I \
+            -z "-config replacer.full_list(0).description=device -config replacer.full_list(0).enabled=true \
+                -config replacer.full_list(0).matchtype=REQ_HEADER -config replacer.full_list(0).matchstr=X-Device-Key \
+                -config replacer.full_list(0).regex=false -config replacer.full_list(0).replacement=$DEVICE_API_KEY \
+                -config replacer.full_list(1).description=operator -config replacer.full_list(1).enabled=true \
+                -config replacer.full_list(1).matchtype=REQ_HEADER -config replacer.full_list(1).matchstr=X-Operator-Key \
+                -config replacer.full_list(1).regex=false -config replacer.full_list(1).replacement=$OPERATOR_API_KEY"
+
+      - name: Gem DAST-rapporten
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-dast-rapport
+          path: zap/zap-rapport.html
+          if-no-files-found: ignore
+
+      - name: Vis container-logs ved fejl
+        if: failure()
+        run: docker compose logs
+
+      - name: Publicér image til GitHub Container Registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker tag voltedge-smart-charging:local "$IMAGE:latest"
+          docker tag voltedge-smart-charging:local "$IMAGE:sha-${GITHUB_SHA::7}"
+          docker push "$IMAGE:latest"
+          docker push "$IMAGE:sha-${GITHUB_SHA::7}"
+
+      - name: Ryd op
+        if: always()
+        run: docker compose down -v
+
+  deploy-staging:
+    name: Deploy til staging
+    needs: [build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AZURE_CLIENT_ID != ''
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: staging
+    secrets: inherit
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+
+  deploy-production:
+    name: Deploy til production (kræver godkendelse)
+    needs: [deploy-staging]
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: production
+    secrets: inherit
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
