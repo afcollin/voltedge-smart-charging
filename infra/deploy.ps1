@@ -27,8 +27,8 @@ param(
     # Image-tag i GHCR, der importeres første gang (pipelinen publicerer latest og sha-<commit>)
     [string]$ImageTag = "latest",
     # GitHub-brugere, der kan godkende deploy til production. Den, der starter et deploy, kan aldrig selv
-    # godkende det (prevent_self_review), så der skal være mindst to
-    [string[]]$ProductionReviewers = @("afcollin", "SimonKjaer", "Jonas-AI-forecast"),
+    # godkende det (prevent_self_review). Hele gruppen kan godkende, så et deploy aldrig venter på én bestemt person
+    [string[]]$ProductionReviewers = @("afcollin", "SimonKjaer", "Jonas-AI-forecast", "JonathanFribert", "Oshe0001"),
     [switch]$RotateSecrets,
     # Kun trin 1-3 (database, Key Vault, identiteter), fx før pipelinen har publiceret det første image
     [switch]$InfraOnly
