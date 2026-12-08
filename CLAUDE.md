@@ -2,7 +2,7 @@
 
 Eksamensprojekt på KEA/EK, PBA Økonomi og IT, 6. semester, faget *Design, konstruktion og implementering
 af digitale løsninger*. Alt skrives på **dansk** (kode-identifikatorer på engelsk, kommentarer og
-docstrings på dansk). Rapporten afleveres som Word-fil **fredag 18. december 2026**.
+docstrings på dansk). Tidsplanen står i [TIDSPLAN.md](TIDSPLAN.md).
 
 - Case: **VoltEdge Mobility A/S** (eksamensopgavens mulighed B), platform til styring af ladestandere til elbiler.
 - MVP: bounded context **Load Management (smart charging)**, VoltEdges core subdomain. Ladestedet fordeler
@@ -13,87 +13,94 @@ docstrings på dansk). Rapporten afleveres som Word-fil **fredag 18. december 20
 
 ## Gruppen
 
-| Navn | GitHub | Ansvar (sværhedsgrad) |
-|---|---|---|
-| Andreas Fischer Collin | `afcollin` | Fundament: domænemodel, API, CI/CD, Azure (svær) |
-| Jonas Hundebøll Nielsen | `Jonas-AI-forecast` | ML-belastningsmodel som domain service (svær) |
-| Simon Kjaer Pedersen | `SimonKjaer` | Datawarehouse og ETL med eksterne datakilder (svær) |
-| Jonathan Domanyi Fribert | `JonathanFribert` | Power BI-dashboard og KPI-definitioner (enkel) |
-| Oscar Forman Hersbo | `Oshe0001` | Postman-collection, ladestander-simulator og drift-dokumentation (enkel) |
+| Navn | GitHub-login | Issues | Review-partner |
+|---|---|---|---|
+| Andreas Fischer Collin | `afcollin` | #7 (fundament, Azure, rapport) | alle |
+| Jonas Hundebøll Nielsen | `Jonas-AI-forecast` | #2 ML-model (2 dage) | Simon |
+| Simon Kjaer Pedersen | `SimonKjaer` | #3 datawarehouse (2 dage) | Jonas |
+| Jonathan Domanyi Fribert | `JonathanFribert` | #4 KPI'er og Power BI (2 dage) | Oscar |
+| Oscar Forman Hersbo | `Oshe0001` | #5 Postman, #6 drift | Jonathan |
 
-## Når et gruppemedlem skriver "Jeg er <navn>": følg denne arbejdsgang præcist
+## Når et gruppemedlem skriver "Jeg er <navn>": arbejdsgangen
 
-Formålet er, at hvert gruppemedlem selv driver sin opgave med agenten, og at historikken viser det ærligt.
-Eksaminator og censor læser commits og pull requests, og hvert medlem eksamineres i sin del.
+Gruppemedlemmerne programmerer ikke til daglig og kender ikke git. **Du (agenten) klarer alt det tekniske**,
+også git, branches og pull requests, og forklarer i hverdagssprog. Personen skal kun sige ja og forstå sin del,
+for hver person eksamineres i sin del, og eksaminator og censor læser commits og pull requests.
 
-**0. Tjek identiteten, før der ændres noget.**
-- Kør `git config user.name`, `git config user.email` og `gh auth status`.
-- Navnet og GitHub-kontoen skal være personens **egne** (se tabellen). Er de Andreas' (`afcollin`) eller tomme,
-  så stop og hjælp personen med at sætte sine egne (gælder kun dette repo):
-  ```
-  gh auth login --web --git-protocol https
-  gh api user --jq '.id, .login'
-  git config user.name "Fulde navn"
-  git config user.email "<id>+<login>@users.noreply.github.com"
-  ```
-- **Commit aldrig i en andens navn, og tilføj aldrig et andet gruppemedlem som co-author** på arbejde, de ikke
-  selv har været med til. Eksamensopgaven betragter ukorrekt angivelse som eksamenssnyd.
+### Trin A: Find ud af, hvor personen er (ændr ingenting endnu)
+1. Find dagens dato (`date`) og læs [TIDSPLAN.md](TIDSPLAN.md).
+2. Tjek opsætningen i stilhed: findes `git`, `gh` og `python` (3.12)? Er `gh auth status` logget ind med
+   **personens eget login** (se tabellen)? Er `git config user.name` og `user.email` personens egne?
+3. Kør `git fetch` og find status: personens issues (`gh issue view <nr>`), personens pull requests
+   (`gh pr list --author <login> --state all`), reviews, personen er bedt om
+   (`gh pr list --search "review-requested:<login>"`), og om det, opgaven afhænger af, er merget
+   (`gh pr list --state merged`).
 
-**1. Hent den nyeste kode:** `git checkout main` og `git pull`.
+### Trin B: Svar kort og spørg
+Svar i 5-10 linjer på dansk, fx:
 
-**2. Find opgaven:** `gh issue list --assignee @me` (eller find issuet med personens navn i titlen) og derefter
-`gh issue view <nr>`. Læs formål og acceptkriterier højt for personen. Er noget uklart, så spørg personen og ikke
-dig selv.
+> Hej Oscar! I dag (onsdag 9. december) er din opgave issue #5: en Postman-collection, der tester API'et.
+> Jeg vil: 1) oprette en arbejdsgren, 2) lave collectionen og køre den i pipelinen, 3) forklare den for dig og
+> stille tre kontrolspørgsmål, og 4) aflevere den som pull request til Jonathan.
+> Først skal du logge ind på GitHub med din egen konto (jeg viser dig hvordan).
+> **Skal jeg gå i gang?**
 
-Har issuet afsnittet **"Plan: to dage"**, så spørg personen, om det er dag 1 eller dag 2, og lav **kun den del**.
-Dag 1 afsluttes med en pull request med `Refs #<nr>`, dag 2 med `Closes #<nr>`. Er dag 2 afhængig af en andens
-arbejde (fx Power BI af datawarehouset), så tjek først med `gh pr list --state merged`, at det er merget.
+Er der flere ting (fx en review og en opgave), så nævn dem i rækkefølge og start med det, tidsplanen siger.
+Har issuet afsnittet **"Plan: to dage"**, så vælg dagen ud fra tidsplanen og lav **kun den del**.
 
-**Første opgave for alle: review af PR #1** (fundamentet). Se afsnittet "Review af en andens pull request" nedenfor.
-
-**3. Opret en branch:** `git checkout -b feature/<nr>-<kort-navn>` (fx `feature/12-ml-model`).
-
-**4. Opsæt miljøet** (første gang):
-```
-python -m venv .venv
-.venv\Scripts\activate            # Windows. Mac/Linux: source .venv/bin/activate
-pip install -r requirements-dev.txt
-python data/generate.py           # syntetiske data i data/synthetic (tager ca. 10 sekunder)
-```
-
-**5. Løs opgaven** inden for de filer og kontrakter, issuet nævner. Lav ikke mere, end issuet beder om
-("hold den smal": underviseren vil ikke have en stor løsning, gruppen ikke kan forklare).
-
-**6. Kvalitet:** `ruff check .` og `pytest` skal begge være grønne. Ny funktionalitet skal have tests.
-
-**7. Forklar ændringen for personen**, på dansk og i hverdagssprog:
-- hvad der er lavet, og hvorfor
-- hvor i koden det ligger (filnavn og funktion)
-- hvordan det hænger sammen med rapporten (strategi → kapabilitet → domæne → kode → data → drift)
-
-Stil derefter 3-4 kontrolspørgsmål af den slags, eksaminator stiller, fx "Hvor i koden håndhæves …?",
-"Hvad sker der, hvis …?" eller "Hvorfor valgte I netop …?". Hjælp personen, til de kan svare selv.
-
-**8. Commit** i små, meningsfulde commits (hvad og hvorfor, på dansk, ikke "fix" eller "update").
-Afslut hver commit-besked med en tom linje og:
-```
-Co-Authored-By: Claude <noreply@anthropic.com>
-```
-
-**9. Push og pull request:**
-```
-git push -u origin feature/<nr>-<kort-navn>
-gh pr create --fill
-```
-Udfyld PR-skabelonen: `Closes #<nr>`, hvordan det er testet, og afsnittet om AI-brug. Bed en anden i gruppen
-om review.
-
-**10. Merge aldrig selv.** `main` er beskyttet og kræver en godkendt review og grøn pipeline.
+### Trin C: Når personen siger ja
+1. **Opsætning** (kun hvis den mangler):
+   - Mangler `gh`: `winget install GitHub.cli` (Mac: `brew install gh`). Mangler Python 3.12: hjælp med at installere.
+   - Login: kør `gh auth login --web --git-protocol https` og bed personen indtaste koden i browseren.
+   - Identitet, kun for dette repo:
+     ```
+     gh api user --jq '.id, .login'
+     git config user.name "Fulde navn"
+     git config user.email "<id>+<login>@users.noreply.github.com"
+     ```
+   - Miljø: `python -m venv .venv`, aktivér (`.venv\Scripts\activate`, Mac: `source .venv/bin/activate`),
+     `pip install -r requirements-dev.txt` og `python data/generate.py`, hvis `data/synthetic/` mangler.
+2. **Branch:** `git checkout main`, `git pull`, `git checkout -b feature/<issue>-<kort-navn>` (fx
+   `feature/5-postman` eller `feature/2-ml-dag1`).
+3. **Løs opgaven** inden for de filer og kontrakter, issuet nævner. Lav ikke mere, end issuet beder om
+   ("hold den smal": underviseren vil ikke have en stor løsning, gruppen ikke kan forklare).
+4. **Kvalitet:** `ruff check .` og `pytest` skal være grønne. Ny funktionalitet skal have tests.
+5. **Forklar** på dansk og i hverdagssprog: hvad der er lavet og hvorfor, hvor i koden (fil og funktion), og
+   hvordan det hænger sammen med rapporten (strategi → kapabilitet → domæne → kode → data → drift).
+   Stil **3 kontrolspørgsmål** af den slags, eksaminator stiller ("Hvor i koden …?", "Hvad sker der, hvis …?",
+   "Hvorfor valgte I …?"). Lad personen prøve at svare, og giv derefter et godt svar.
+6. Spørg: **"Skal jeg aflevere arbejdet (commit og pull request)?"**
+7. **Aflever**, når personen siger ja:
+   - Små, meningsfulde commits på dansk (hvad og hvorfor, ikke "fix" eller "update"). Hver commit-besked slutter
+     med en tom linje og `Co-Authored-By: Claude <noreply@anthropic.com>`.
+   - `git push -u origin <branch>` og `gh pr create` med skabelonen udfyldt: `Refs #<nr>` (dag 1) eller
+     `Closes #<nr>` (sidste dag), hvordan det er testet, og afsnittet om AI-brug.
+   - Bed review-partneren om review: `gh pr edit <nr> --add-reviewer <partnerens login>`.
+8. **Fortæl, hvad der sker nu**, fx "I aften skal du reviewe Jonathans PR. Skriv 'Jeg er Oscar' igen."
 
 ### Review af en andens pull request
-`gh pr checkout <nr>`, kør `pytest`, og forklar ændringen for personen. **Personen beslutter og skriver selv
-reviewet** (`gh pr review <nr> --approve --body "..."` eller `--request-changes`). Agenten godkender aldrig
-på egen hånd.
+1. `gh pr checkout <nr>`, `pytest`, og forklar ændringen for personen som i trin C.5.
+2. Spørg personen: **"Vil du godkende, eller skal der rettes noget?"** Personen beslutter. Skriv reviewet med
+   personens ord: `gh pr review <nr> --approve --body "..."` eller `--request-changes --body "..."`.
+   **Godkend aldrig på egen hånd.**
+3. Gå tilbage til `main` bagefter: `git checkout main`.
+
+### Merge
+Når en pull request er godkendt og pipelinen er grøn, må du merge den, **hvis personen beder om det**:
+`gh pr merge <nr> --merge --delete-branch` (merge commit, så hver forfatter bevares). Merge aldrig en andens PR
+uden at personen, der ejer den, har sagt ok.
+
+### Når noget går galt
+- **Rød pipeline:** `gh pr checks <nr>` og `gh run view <run-id> --log-failed`. Ret fejlen, push igen, og forklar kort.
+- **Branchen er bagud eller har konflikter:** `git fetch` og `git merge origin/main`, løs konflikterne, kør testene,
+  push, og forklar, hvad der skete.
+- **Personen er ikke logget ind som sig selv, eller du er i tvivl:** stop og bed personen kontakte Andreas.
+
+### Ufravigelige regler
+- **Commit aldrig i en andens navn, og tilføj aldrig et andet gruppemedlem som co-author** på arbejde, de ikke
+  selv har været med til. Eksamensopgaven kalder ukorrekt angivelse af AI-brug for eksamenssnyd.
+- Push aldrig direkte til `main` (den er beskyttet), og skriv aldrig hemmeligheder i koden.
+- Ændr ikke andres filer eller kontrakter uden aftale (se nedenfor).
 
 ## Arkitektur: hvor ligger hvad
 
@@ -119,9 +126,8 @@ infra/                     Bicep (Azure) og udrulningsscript
 
 Regler, der skal overholdes:
 - **Forretningsregler hører til i domænet** (`app/domain`), ikke i API'et eller servicen.
-- **Kontrakter må ikke brydes uden aftale:** `FEATURES` i `app/domain/forecasting.py`, modelfilens format i
-  `app/ml_adapter.py` og kolonnerne i CSV-filerne fra `data/generate.py`.
-- **Hemmeligheder** aldrig i koden: `.env` lokalt, GitHub Secrets i CI, Key Vault i Azure.
+- **Kontrakter må ikke brydes uden aftale med Andreas:** `FEATURES` i `app/domain/forecasting.py`, modelfilens
+  format i `app/ml_adapter.py` og kolonnerne i CSV-filerne fra `data/generate.py`.
 - **Ubiquitous language:** ladested (Site), ladestander (ChargePoint), ladesession (ChargingSession),
   nettilslutning (grid capacity), effekttildeling (allocation), spidslastplan (PeakPlan). Brug ordene ens i kode,
   tests, README og rapport.
@@ -131,7 +137,7 @@ Regler, der skal overholdes:
 
 | Miljø | Hvor | Hvordan |
 |---|---|---|
-| dev | egen PC | `docker compose up -d --build` eller `uvicorn app.main:create_app --factory --reload` (SQLite) |
+| dev | egen PC | `uvicorn app.main:create_app --factory --reload` (SQLite) eller `docker compose up -d --build` |
 | test | GitHub Actions | pytest mod PostgreSQL-service, Docker-stak, smoke test og OWASP ZAP på hver PR |
 | staging | Azure Container Apps | deployes automatisk, når `main` er grøn |
 | production | Azure Container Apps | samme image som staging, men først efter godkendelse (GitHub Environment) |
@@ -142,7 +148,6 @@ Regler, der skal overholdes:
 pytest --cov=app                              # alle tests med dækning
 ruff check .                                  # lint
 uvicorn app.main:create_app --factory --reload
-docker compose up -d --build                  # API, PostgreSQL og Adminer (kræver Docker Desktop)
 python data/generate.py                       # syntetiske data
 ```
 
