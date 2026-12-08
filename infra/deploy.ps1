@@ -26,8 +26,9 @@ param(
     [string]$GitHubRepo = "afcollin/voltedge-smart-charging",
     # Image-tag i GHCR, der importeres første gang (pipelinen publicerer latest og sha-<commit>)
     [string]$ImageTag = "latest",
-    # GitHub-brugere, der kan godkende deploy til production (ud over den, der kører scriptet)
-    [string[]]$ProductionReviewers = @("afcollin"),
+    # GitHub-brugere, der kan godkende deploy til production. Den, der starter et deploy, kan aldrig selv
+    # godkende det (prevent_self_review), så der skal være mindst to
+    [string[]]$ProductionReviewers = @("afcollin", "SimonKjaer", "Jonas-AI-forecast"),
     [switch]$RotateSecrets,
     # Kun trin 1-3 (database, Key Vault, identiteter), fx før pipelinen har publiceret det første image
     [switch]$InfraOnly
@@ -197,7 +198,7 @@ foreach ($login in $ProductionReviewers) {
 }
 $settings = @{
     staging    = @{ deployment_branch_policy = @{ protected_branches = $true; custom_branch_policies = $false } }
-    production = @{ reviewers = $reviewers; deployment_branch_policy = @{ protected_branches = $true; custom_branch_policies = $false } }
+    production = @{ reviewers = $reviewers; prevent_self_review = $true; deployment_branch_policy = @{ protected_branches = $true; custom_branch_policies = $false } }
 }
 foreach ($stage in "staging", "production") {
     $file = Join-Path $env:TEMP "voltedge-env-$stage.json"
@@ -216,7 +217,7 @@ $variables = @{
 foreach ($name in $variables.Keys) {
     Invoke-Native gh variable set $name --body $variables[$name] --repo $GitHubRepo | Out-Null
 }
-Write-Host "Environments: staging (automatisk), production (godkendes af: $($ProductionReviewers -join ', '))"
+Write-Host "Environments: staging (automatisk), production (godkendes af en anden end den, der startede deployet: $($ProductionReviewers -join ', '))"
 
 Write-Host "`nFaerdig." -ForegroundColor Green
 Write-Host "Staging:     $($outputs.stagingUrl.value)/docs"
