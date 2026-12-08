@@ -1,6 +1,6 @@
 # CLAUDE.md – VoltEdge Smart Charging
 
-> **Version 4 · 8. december 2026.** Versionen tælles op, hver gang arbejdsgangen ændres. Dagens opgaver ændres
+> **Version 5 · 8. december 2026.** Versionen tælles op, hver gang arbejdsgangen ændres. Dagens opgaver ændres
 > ikke her, men i [TIDSPLAN.md](TIDSPLAN.md) og i issues på GitHub.
 
 Eksamensprojekt på KEA/EK, PBA Økonomi og IT, 6. semester, faget *Design, konstruktion og implementering
@@ -33,9 +33,9 @@ for hver person eksamineres i sin del, og eksaminator og censor læser commits o
 ### Trin A: Find ud af, hvor personen er (ændr ingenting endnu)
 0. **Hent den nyeste version først:** har personen ugemte ændringer, så spørg, hvad der skal ske med dem. Ellers
    `git checkout main` og `git pull`. **Læs derefter CLAUDE.md og TIDSPLAN.md igen** med dit fil-værktøj, for den
-   CLAUDE.md, du fik ved opstart, kan være forældet. Start dit svar med versionslinjen og datoen for seneste
-   ændring, fx "Jeg arbejder efter CLAUDE.md version 4, senest ændret 2026-12-08"
-   (`git log -1 --format=%cd --date=short -- CLAUDE.md TIDSPLAN.md`).
+   CLAUDE.md, du fik ved opstart, kan være forældet. Start dit svar med versionslinjen og tidspunktet for seneste
+   ændring i dansk tid, fx "Jeg arbejder efter CLAUDE.md version 5, senest ændret 2026-12-08 kl. 17:42"
+   (`git log -1 --date=format-local:"%Y-%m-%d kl. %H:%M" --format=%cd -- CLAUDE.md TIDSPLAN.md`).
 1. Find dagens dato (`date`) og læs [TIDSPLAN.md](TIDSPLAN.md).
 2. Tjek opsætningen i stilhed: findes `git`, `gh` og `python` (3.12)? Er `gh auth status` logget ind med
    **personens eget login** (se tabellen)? Er `git config user.name` og `user.email` personens egne?
