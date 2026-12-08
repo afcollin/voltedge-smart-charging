@@ -18,7 +18,7 @@ står som forfatter, så læs forklaringen. Til eksamen bliver du spurgt om din 
 
 | Dag | Jonas | Simon | Jonathan | Oscar | Andreas |
 |---|---|---|---|---|---|
-| **Tir 8.** | Acceptér invitationen, sæt op, se PR #1 igennem | Acceptér, sæt op, **godkend PR #1 og PR #8** | Acceptér, sæt op, se PR #1 igennem | Acceptér, sæt op, se PR #1 igennem | Merge #1 og #8, udrul til Azure, rapport |
+| **Tir 8.** | Acceptér invitationen, sæt op, se PR #1 igennem | Acceptér, sæt op, **godkend PR #1 og PR #8** | Starter senere: sætter op, når han er klar | Acceptér, sæt op, se PR #1 igennem | Merge #1 og #8, udrul til Azure, rapport |
 | **Ons 9.** | **#2 dag 1:** træn og evaluér ML-modellen | **#3 dag 1:** datawarehouse (interne kilder) | **#4:** KPI-definitioner og DAX | **#5:** Postman-collection og Newman | Rapport afsnit 1-3 |
 | Ons aften | Review Simons og Jonathans PR | Review Jonas' PR | Review Oscars PR | – | Review Jonas og Simon |
 | **Tor 10.** | **#2 dag 2:** gem modellen, modelkort, test | **#3 dag 2:** spotpriser (ekstern kilde) | **#10:** governance, privacy og AI-forordningen | **#6:** drift, incident management, runbooks | **#9:** Power BI (når Simons dag 1 er merget), rapport afsnit 4-5 |

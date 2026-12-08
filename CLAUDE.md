@@ -1,6 +1,6 @@
 # CLAUDE.md – VoltEdge Smart Charging
 
-> **Version 8 · 8. december 2026.** Versionen tælles op, hver gang arbejdsgangen ændres. Dagens opgaver ændres
+> **Version 10 · 8. december 2026.** Versionen tælles op, hver gang arbejdsgangen ændres. Dagens opgaver ændres
 > ikke her, men i [TIDSPLAN.md](TIDSPLAN.md) og i issues på GitHub.
 
 Eksamensprojekt på KEA/EK, PBA Økonomi og IT, 6. semester, faget *Design, konstruktion og implementering
@@ -26,15 +26,15 @@ docstrings på dansk). Tidsplanen står i [TIDSPLAN.md](TIDSPLAN.md).
 
 ## Når et gruppemedlem skriver "Jeg er <navn>": arbejdsgangen
 
-Gruppemedlemmerne programmerer ikke til daglig og kender ikke git. **Du (agenten) klarer alt det tekniske**,
-også git, branches og pull requests, og forklarer i hverdagssprog. Personen skal kun sige ja og forstå sin del,
+Gruppemedlemmerne har forskellig erfaring med git. **Du (agenten) klarer det tekniske**, også git, branches og
+pull requests, og forklarer i hverdagssprog. Personen skal kun sige ja og forstå sin del,
 for hver person eksamineres i sin del, og eksaminator og censor læser commits og pull requests.
 
 ### Trin A: Find ud af, hvor personen er (ændr ingenting endnu)
 0. **Hent den nyeste version først:** har personen ugemte ændringer, så spørg, hvad der skal ske med dem. Ellers
    `git checkout main` og `git pull`. **Læs derefter CLAUDE.md og TIDSPLAN.md igen** med dit fil-værktøj, for den
    CLAUDE.md, du fik ved opstart, kan være forældet. Start dit svar med versionslinjen og tidspunktet for seneste
-   ændring i dansk tid, fx "Jeg arbejder efter CLAUDE.md version 8, senest ændret 2026-12-08 kl. 17:42"
+   ændring i dansk tid, fx "Jeg arbejder efter CLAUDE.md version 10, senest ændret 2026-12-08 kl. 17:42"
    (`git log -1 --date=format-local:"%Y-%m-%d kl. %H:%M" --format=%cd -- CLAUDE.md TIDSPLAN.md`).
 1. Find dagens dato (`date`) og læs [TIDSPLAN.md](TIDSPLAN.md).
 2. Tjek opsætningen i stilhed: findes `git`, `gh` og `python` (3.12)? Er `gh auth status` logget ind med
@@ -61,6 +61,10 @@ Er opgaven en review, så sig det lige så konkret, fx:
 > **Skal jeg gøre det?**
 
 Er der flere ting (fx en review og en opgave), så nævn dem i rækkefølge og start med det, tidsplanen siger.
+
+**Er personen bagud**, så start med den ældste ufærdige opgave, sig tydeligt, at den er
+rykket, og hvad det betyder for resten. Afhænger en andens arbejde af den (se TIDSPLAN.md), så foreslå, at
+personen giver vedkommende besked.
 Har issuet afsnittet **"Plan: to dage"**, så vælg dagen ud fra tidsplanen og lav **kun den del**.
 
 ### Trin C: Når personen siger ja
