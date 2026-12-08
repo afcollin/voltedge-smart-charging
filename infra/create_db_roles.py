@@ -30,7 +30,13 @@ def main() -> None:
                 sql.SQL("ALTER DATABASE {} OWNER TO {}").format(sql.Identifier(database), sql.Identifier(role))
             )
             conn.execute(sql.SQL("REVOKE CONNECT ON DATABASE {} FROM PUBLIC").format(sql.Identifier(database)))
-            print(f"  rollen {role} ejer databasen {database}")
+            # I Azure ejes public-skemaet i nye databaser af azure_pg_admin, ikke af databasens ejer.
+            # Uden dette får appen "permission denied for schema public", når den opretter tabeller.
+            with psycopg.connect(
+                host=host, dbname=database, user=admin, password=admin_password, sslmode="require", autocommit=True
+            ) as db:
+                db.execute(sql.SQL("ALTER SCHEMA public OWNER TO {}").format(sql.Identifier(role)))
+            print(f"  rollen {role} ejer databasen {database} og dens public-skema")
 
 
 if __name__ == "__main__":
