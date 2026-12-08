@@ -41,8 +41,15 @@ Eksaminator og censor læser commits og pull requests, og hvert medlem eksaminer
 
 **1. Hent den nyeste kode:** `git checkout main` og `git pull`.
 
-**2. Find opgaven:** `gh issue list --assignee @me` og derefter `gh issue view <nr>`. Læs formål og
-acceptkriterier højt for personen. Er noget uklart, så spørg personen og ikke dig selv.
+**2. Find opgaven:** `gh issue list --assignee @me` (eller find issuet med personens navn i titlen) og derefter
+`gh issue view <nr>`. Læs formål og acceptkriterier højt for personen. Er noget uklart, så spørg personen og ikke
+dig selv.
+
+Har issuet afsnittet **"Plan: to dage"**, så spørg personen, om det er dag 1 eller dag 2, og lav **kun den del**.
+Dag 1 afsluttes med en pull request med `Refs #<nr>`, dag 2 med `Closes #<nr>`. Er dag 2 afhængig af en andens
+arbejde (fx Power BI af datawarehouset), så tjek først med `gh pr list --state merged`, at det er merget.
+
+**Første opgave for alle: review af PR #1** (fundamentet). Se afsnittet "Review af en andens pull request" nedenfor.
 
 **3. Opret en branch:** `git checkout -b feature/<nr>-<kort-navn>` (fx `feature/12-ml-model`).
 
