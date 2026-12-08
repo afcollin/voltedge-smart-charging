@@ -1,6 +1,6 @@
 # CLAUDE.md – VoltEdge Smart Charging
 
-> **Version 5 · 8. december 2026.** Versionen tælles op, hver gang arbejdsgangen ændres. Dagens opgaver ændres
+> **Version 6 · 8. december 2026.** Versionen tælles op, hver gang arbejdsgangen ændres. Dagens opgaver ændres
 > ikke her, men i [TIDSPLAN.md](TIDSPLAN.md) og i issues på GitHub.
 
 Eksamensprojekt på KEA/EK, PBA Økonomi og IT, 6. semester, faget *Design, konstruktion og implementering
@@ -18,10 +18,10 @@ docstrings på dansk). Tidsplanen står i [TIDSPLAN.md](TIDSPLAN.md).
 
 | Navn | GitHub-login | Issues | Review-partner |
 |---|---|---|---|
-| Andreas Fischer Collin | `afcollin` | #7 (fundament, Azure, rapport) | alle |
+| Andreas Fischer Collin | `afcollin` | #7 (fundament, Azure, rapport), #9 Power BI | alle |
 | Jonas Hundebøll Nielsen | `Jonas-AI-forecast` | #2 ML-model (2 dage) | Simon |
 | Simon Kjaer Pedersen | `SimonKjaer` | #3 datawarehouse (2 dage) | Jonas |
-| Jonathan Domanyi Fribert | `JonathanFribert` | #4 KPI'er og Power BI (2 dage) | Oscar |
+| Jonathan Domanyi Fribert | `JonathanFribert` | #4 KPI'er (dag 1), #10 governance (dag 2) | Oscar |
 | Oscar Forman Hersbo | `Oshe0001` | #5 Postman, #6 drift | Jonathan |
 
 ## Når et gruppemedlem skriver "Jeg er <navn>": arbejdsgangen
@@ -34,7 +34,7 @@ for hver person eksamineres i sin del, og eksaminator og censor læser commits o
 0. **Hent den nyeste version først:** har personen ugemte ændringer, så spørg, hvad der skal ske med dem. Ellers
    `git checkout main` og `git pull`. **Læs derefter CLAUDE.md og TIDSPLAN.md igen** med dit fil-værktøj, for den
    CLAUDE.md, du fik ved opstart, kan være forældet. Start dit svar med versionslinjen og tidspunktet for seneste
-   ændring i dansk tid, fx "Jeg arbejder efter CLAUDE.md version 5, senest ændret 2026-12-08 kl. 17:42"
+   ændring i dansk tid, fx "Jeg arbejder efter CLAUDE.md version 6, senest ændret 2026-12-08 kl. 17:42"
    (`git log -1 --date=format-local:"%Y-%m-%d kl. %H:%M" --format=%cd -- CLAUDE.md TIDSPLAN.md`).
 1. Find dagens dato (`date`) og læs [TIDSPLAN.md](TIDSPLAN.md).
 2. Tjek opsætningen i stilhed: findes `git`, `gh` og `python` (3.12)? Er `gh auth status` logget ind med
