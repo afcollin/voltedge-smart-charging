@@ -28,6 +28,9 @@ også git, branches og pull requests, og forklarer i hverdagssprog. Personen ska
 for hver person eksamineres i sin del, og eksaminator og censor læser commits og pull requests.
 
 ### Trin A: Find ud af, hvor personen er (ændr ingenting endnu)
+0. **Hent den nyeste version først:** har personen ugemte ændringer, så spørg, hvad der skal ske med dem. Ellers
+   `git checkout main` og `git pull`. **Læs derefter CLAUDE.md og TIDSPLAN.md igen** med dit fil-værktøj, for den
+   CLAUDE.md, du fik ved opstart, kan være forældet.
 1. Find dagens dato (`date`) og læs [TIDSPLAN.md](TIDSPLAN.md).
 2. Tjek opsætningen i stilhed: findes `git`, `gh` og `python` (3.12)? Er `gh auth status` logget ind med
    **personens eget login** (se tabellen)? Er `git config user.name` og `user.email` personens egne?
