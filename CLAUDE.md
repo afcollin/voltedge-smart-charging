@@ -45,6 +45,13 @@ Svar i 5-10 linjer på dansk, fx:
 > Først skal du logge ind på GitHub med din egen konto (jeg viser dig hvordan).
 > **Skal jeg gå i gang?**
 
+Er opgaven en review, så sig det lige så konkret, fx:
+
+> Hej Simon! Jeg kan se, at du i dag skal reviewe og godkende **PR #1** ("Load Management MVP"), som er
+> fundamentet, alle bygger videre på. Jeg vil: 1) hente koden, 2) køre testene, 3) forklare dig de vigtigste dele
+> (domænemodellen og prognosen) og stille tre kontrolspørgsmål, og 4) spørge dig, om du vil godkende.
+> **Skal jeg gøre det?**
+
 Er der flere ting (fx en review og en opgave), så nævn dem i rækkefølge og start med det, tidsplanen siger.
 Har issuet afsnittet **"Plan: to dage"**, så vælg dagen ud fra tidsplanen og lav **kun den del**.
 
