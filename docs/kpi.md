@@ -30,6 +30,9 @@ definitioner gælder derfor i både kode, datawarehouse, dashboard og rapport.
 - Spidslast måles pr. ladested mod ladestedets egen nettilslutning. Det er **ikke** det samme som elnettets
   spidslastperiode kl. 17-21, hvor slutbrugerprisen har et tillæg (`tariff()` i `data/generate.py`). Den kalder
   vi *tarifspids*.
+- Tarifspidsen kl. 17-21 er **dansk tid** (Europe/Copenhagen) og skal analyseres på kolonnen `hour_local` i
+  `fact_site_hour`. Alt andet, også spidslasttimerne og afgrænsningen af måneder og kvartaler, er UTC. Kl. 17-21
+  dansk tid er kl. 16-20 UTC om vinteren og kl. 15-19 UTC om sommeren, så `hour_start` kan ikke bruges direkte.
 
 ### Nedetid og oppetid
 
@@ -51,34 +54,41 @@ definitioner gælder derfor i både kode, datawarehouse, dashboard og rapport.
 
 ### Øvrige regler
 
-- **Tider er UTC**, og måneder og kvartaler afgrænses i UTC, som i resten af løsningen.
+- **Tider er UTC**, og måneder og kvartaler afgrænses i UTC, som i resten af løsningen. Eneste undtagelse er
+  tarifspidsen (se ovenfor).
 - Kornet i `fact_site_hour` er én time. Derfor er gennemsnitlig effekt i kW over timen og energi i kWh det samme
   tal, og `delivered_kw` kan summeres til kWh.
 
 ## 2. Datagrundlag
 
-Tabelnavnene er gold-tabellerne fra issue #3. Kolonnenavnene er kildernes navne fra `data/generate.py`, undtagen
-`grid_capacity_kw` og `spot_price_dkk_kwh` i `fact_site_hour` og `sla_uptime_pct` i `dim_site`, som ETL'en føjer
-til fra andre kilder. Det er de navne, DAX-målene bruger, så de skal passe med datawarehouset.
+Tabelnavnene er gold-tabellerne fra issue #3, og kolonnenavnene er afstemt med ETL'en i `analytics/etl.py`.
+Kolonnerne har kildernes navne fra `data/generate.py`. Derudover føjer ETL'en nøglen `date_key` til alle tre
+faktatabeller, `grid_capacity_kw` til `fact_site_hour` og `sla_uptime_pct` til `dim_site`. To kolonner kommer
+først på datawarehousets dag 2 (issue #3): `spot_price_dkk_kwh`, som KPI 6 bruger, og `hour_local` til
+tarifspidsen.
 
 | Gold-tabel | Korn (én række er) | Kolonner, KPI'erne bruger | Kilde |
 |---|---|---|---|
-| `fact_site_hour` | ét ladested × én time | `site_id`, `hour_start`, `delivered_kw`, `grid_capacity_kw`, `lost_arrivals`, `spot_price_dkk_kwh` | `site_hourly_load.csv`, `sites.csv`, spotpriser (Energi Data Service) |
-| `fact_session` | én ladesession | `site_id`, `energy_kwh`, `revenue_dkk` (målene bruger ikke `session_id`) | `sessions.csv` |
-| `fact_fault` | én fejl på én ladestander | `charge_point_id`, `site_id`, `downtime_minutes` | `charge_point_faults.csv` |
+| `fact_site_hour` | ét ladested × én time | `date_key`, `site_id`, `hour_start`, `hour_local`, `delivered_kw`, `grid_capacity_kw`, `lost_arrivals`, `spot_price_dkk_kwh` | `site_hourly_load.csv`, `sites.csv`, spotpriser (Energi Data Service) |
+| `fact_session` | én ladesession | `date_key`, `site_id`, `energy_kwh`, `revenue_dkk` (målene bruger ikke `session_id`) | `sessions.csv` |
+| `fact_fault` | én fejl på én ladestander | `date_key`, `charge_point_id`, `site_id`, `downtime_minutes` | `charge_point_faults.csv` |
 | `dim_site` | ét ladested | `site_id`, `sla_uptime_pct`, kunde, segment, by | `sites.csv`, `contracts.csv`, `customers.csv` |
 | `dim_charge_point` | én ladestander | `charge_point_id`, `site_id`, `vendor` | `charge_points.csv` |
-| `dim_date` | én dato | `date`, måned, kvartal, år | genereres i ETL'en |
+| `dim_date` | én dato | `date_key`, `date`, `year`, `quarter`, `month` | genereres i ETL'en |
 
 Forudsætninger, der skal passe med datawarehouset:
 
 1. `spot_price_dkk_kwh` er spotprisen i **kr. pr. kWh** uden moms, afgifter og nettarif (Energi Data Service
    leverer kr. pr. MWh, så ETL'en dividerer med 1.000). København hører til prisområde DK2, de øvrige byer til DK1.
-2. Alle tre faktatabeller knyttes til `dim_date` på en ren datokolonne uden klokkeslæt, som ETL'en danner:
-   `fact_site_hour` på datoen for `hour_start`, `fact_session` på datoen for `plug_in_at` og `fact_fault` på
-   datoen for `faulted_at`. Uden relationen til `fact_site_hour` virker målene i KPI 1, 2, 3, 4 og 6 ikke pr. måned eller kvartal.
-3. `dim_site` filtrerer alle tre faktatabeller, `dim_charge_point` filtrerer `fact_fault` på `charge_point_id`
-   (så oppetid kan vises pr. leverandør), og `dim_date` er markeret som datotabel i Power BI.
+2. Alle tre faktatabeller knyttes til `dim_date` på `date_key`, et heltal på formen ÅÅÅÅMMDD (fx 20261130), som
+   ETL'en danner: i `fact_site_hour` af datoen for `hour_start`, i `fact_session` af datoen for `plug_in_at` og i
+   `fact_fault` af datoen for `faulted_at` (alle i UTC). Uden relationen til `fact_site_hour` virker målene i
+   KPI 1, 2, 3, 4 og 6 ikke pr. måned eller kvartal.
+3. `dim_date` har både `date_key` og `date`. Relationerne går på `date_key`, mens tidsfunktionerne i DAX
+   (`SAMEPERIODLASTYEAR` i KPI 5) bruger `dim_date[date]`. Det virker, når `dim_date` er markeret som datotabel i
+   Power BI på kolonnen `date`, og `date` har datatypen dato.
+4. `dim_site` filtrerer alle tre faktatabeller, og `dim_charge_point` filtrerer `fact_fault` på `charge_point_id`
+   (så oppetid kan vises pr. leverandør).
 
 ## 3. KPI'erne
 
@@ -239,7 +249,7 @@ RETURN
 ```
 
 Væksten vises pr. måned. 2026 har kun data til og med november, så året 2026 kan ikke sammenlignes direkte med
-hele 2025. I data ligger væksten mellem 10 % og 24 % pr. måned.
+hele 2025. I data ligger væksten mellem 10 % og 24 % pr. måned (lavest i oktober med 9,8 %, højest i januar med 23,7 %).
 
 Energi og omsætning tages fra ladesessionerne, fordi ladesessionen er afregningsgrundlaget. Omsætningen er salg af energi.
 Det faste abonnement i kontrakten (`monthly_fee_dkk`) er ikke med.
@@ -285,17 +295,19 @@ forskellen mellem dyre og billige timer og ikke VoltEdges dækningsbidrag.
 Tallene er regnet direkte på rådata i `data/synthetic/` (hele perioden januar 2025 – november 2026, 16.776 timer
 pr. ladested) med formlerne ovenfor. De bruges til at afstemme dashboardet: viser Power BI noget andet, er der en
 fejl i et mål, en relation eller i ETL'en. Rækker, der havner i karantæne i ETL'en, kan give små afvigelser.
+Tallene er regnet på data fra generatoren efter rettelsen af afbrudte ladesessioner (issue #15).
 
 | Ladested | Kapacitet (kW) | Ladestandere | Udnyttelse | Spidslasttimer | Mistede ankomster | Andel mistede | Oppetid | SLA |
 |---|---|---|---|---|---|---|---|---|
 | VE-AAR-01 | 120 | 8 | 12,0 % | 0 | 578 | 3,5 % | 99,34 % | 99,0 % |
-| VE-CPH-01 | 80 | 12 | 12,4 % | 136 | 1.358 | 14,7 % | 99,10 % | 97,5 % |
-| VE-ODE-01 | 200 | 16 | 7,7 % | 4 | 3.803 | 24,5 % | 99,08 % | 97,5 % |
+| VE-CPH-01 | 80 | 12 | 12,4 % | 137 | 1.358 | 14,7 % | 99,10 % | 97,5 % |
+| VE-ODE-01 | 200 | 16 | 7,8 % | 4 | 3.803 | 24,5 % | 99,08 % | 97,5 % |
 | VE-KOL-01 | 160 | 10 | 8,8 % | 54 | 1.774 | 25,1 % | 98,97 % | 99,0 % |
 | VE-AAL-01 | 90 | 6 | 12,0 % | 2 | 673 | 5,4 % | 99,16 % | 99,0 % |
-| VE-CPH-02 | 110 | 20 | 15,3 % | 262 | 1.977 | 12,8 % | 99,05 % | 97,5 % |
+| VE-CPH-02 | 110 | 20 | 15,3 % | 266 | 1.977 | 12,8 % | 99,05 % | 97,5 % |
 
-Samlet leveret energi er 1.365.928 kWh i `sessions.csv` og 1.367.093 kWh i `site_hourly_load.csv`. Forskellen
+Der er i alt 463 spidslasttimer. Samlet leveret energi er 1.367.665 kWh i `sessions.csv` og 1.368.829 kWh i
+`site_hourly_load.csv`. Forskellen
 (0,09 %) er de ladesessioner, der stadig var i gang, da perioden sluttede. KPI 6 kan først afstemmes, når spotpriserne
 er indlæst.
 
