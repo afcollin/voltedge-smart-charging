@@ -12,6 +12,8 @@ htmlcov/
 *.db
 # Genereres af data/generate.py (deterministisk, seed 42) – kør scriptet i stedet for at committe 13 MB
 data/synthetic/
+# Bygges af analytics/etl.py og kan altid genskabes fra kildedata
+analytics/warehouse/
 # Eksamensopgaven og andre private filer, der ikke skal i det offentlige repo
 opgave/
 # Editor og OS
