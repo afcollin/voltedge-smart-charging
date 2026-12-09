@@ -27,8 +27,7 @@ Kør fra repo-roden:
     pip install -r requirements-ml.txt
     python data/generate.py          # hvis data/synthetic/ mangler
     python -m ml.train
-
-Beregningen af målene (evaluate) bruger kun numpy, så den kan testes i CI uden pandas og matplotlib.
+    python -m ml.train --hent-vejrprognoser   # henter de gamle prognoser fra Open-Meteo igen (kræver internet)
 """
 
 from __future__ import annotations

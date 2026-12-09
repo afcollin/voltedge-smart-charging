@@ -1,7 +1,7 @@
 """Tests af evalueringen i ml/train.py (issue #2, dag 1).
 
-Målene skal være rigtige, for det er dem, modelvalget og rapporten bygger på. evaluate() bruger kun numpy, så
-testene kører også i CI, hvor pandas og matplotlib (requirements-ml.txt) ikke er installeret.
+Målene skal være rigtige, for det er dem, modelvalget og rapporten bygger på. CI installerer requirements-ml.txt
+(via requirements-dev.txt), så pandas er der også, og ingen test springes over i stilhed.
 """
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 from datetime import UTC, datetime, timedelta
 
+import pandas as pd
 import pytest
 
 from app.domain.forecasting import PeakRiskPolicy
@@ -20,7 +21,8 @@ from ml.train import (
     TEST_START,
     VALIDATION_START,
     evaluate,
-    time_split_masks,
+    known_in_advance,
+    split_by_time,
 )
 
 
@@ -53,20 +55,31 @@ def test_evalueringen_bruger_samme_graense_som_beslutningsreglen():
 
 
 def test_tidsbaseret_split_laekker_ikke_fremtiden():
-    # Kører uden pandas, så den også kører i CI (time_split_masks bruger kun numpy)
     start = datetime(2026, 8, 31, 22, tzinfo=UTC)
     hours = [start + timedelta(hours=i) for i in range(24 * 91 + 4)]  # 2026-08-31 22:00 → 2026-12-01 01:00
-    train_mask, test_mask = time_split_masks(hours)
-    train = [h for h, keep in zip(hours, train_mask, strict=True) if keep]
-    test = [h for h, keep in zip(hours, test_mask, strict=True) if keep]
+    train, test = split_by_time(pd.DataFrame({"hour_start": hours}))
 
-    assert max(train) < TEST_START <= min(test)  # al træning ligger før al test
-    assert min(test) == datetime(2026, 9, 1, tzinfo=UTC)
-    assert max(test) == datetime(2026, 11, 30, 23, tzinfo=UTC)  # TEST_END er eksklusiv
-    assert not (train_mask & test_mask).any()  # ingen time er både træning og test
+    assert train["hour_start"].max() < TEST_START <= test["hour_start"].min()  # al træning ligger før al test
+    assert test["hour_start"].min() == datetime(2026, 9, 1, tzinfo=UTC)
+    assert test["hour_start"].max() == datetime(2026, 11, 30, 23, tzinfo=UTC)  # TEST_END er eksklusiv
     assert len(train) + len(test) == len(hours) - 2  # kun timerne efter TEST_END er udeladt
 
 
 def test_valideringsperioden_ligger_i_traeningsperioden():
     # Kvantilen vælges på valideringsperioden. Lå den i testperioden, ville testdata påvirke modelvalget.
     assert VALIDATION_START < TEST_START < TEST_END
+
+
+def test_validering_og_test_bruger_prognosen_fra_dagen_foer():
+    # I drift kendes kun vejrprognosen, så den målte temperatur må ikke indgå i prognosen for test-timerne
+    data = pd.DataFrame({"temperature_c": [10.0, 12.0], "forecast_temperature_c": [9.0, 13.5]})
+    result = known_in_advance(data)
+    assert result["temperature_c"].tolist() == [9.0, 13.5]
+    assert result["measured_temperature_c"].tolist() == [10.0, 12.0]  # gemt til følsomhedsanalysen
+
+
+def test_manglende_prognosetemperatur_stopper_evalueringen():
+    # Ellers ville modellen få NaN som temperatur, og resultatet ville se fint ud uden at være rigtigt
+    data = pd.DataFrame({"temperature_c": [10.0], "forecast_temperature_c": [math.nan]})
+    with pytest.raises(ValueError, match="mangler prognosetemperatur"):
+        known_in_advance(data)
