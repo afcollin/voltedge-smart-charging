@@ -80,8 +80,9 @@ QUANTILE = "Gradient boosting (kvantil)"
 MODEL_ORDER = (BASELINE, LINEAR, BOOSTING, QUANTILE)
 QUANTILES = (0.8, 0.9, 0.95, 0.975)  # kandidater, der afprøves på valideringsperioden
 
-# Tænkt fejl på en vejrprognose for de næste timer (spredning i °C). Bruges kun i følsomhedsanalysen.
-TEMPERATURE_FORECAST_ERROR_C = 2.0
+# Figurer i trykstørrelse: 16 cm bred (tekstbredden i rapporten) og 300 dpi
+FIGURE_WIDTH_INCH = 6.3
+FIGURE_DPI = 300
 
 
 # --- Evaluering (kun numpy) ---------------------------------------------------------
@@ -402,19 +403,26 @@ def results_tables(test: pd.DataFrame, predictions: dict[str, np.ndarray]) -> st
 
 
 def save_figures(test: pd.DataFrame, predictions: dict[str, np.ndarray], figure_dir: Path = FIGURE_DIR) -> None:
-    """To figurer til rapporten: MAE pr. ladested og model, og en uge med prognoser mod faktisk belastning."""
+    """To figurer til rapporten: MAE pr. ladested og model, og en uge med prognoser mod faktisk belastning.
+
+    Trykstørrelse til Word: 16 cm (6,3 tommer) bred, skrift mindst 8 pt og 300 dpi. Der er ingen titel i billedet,
+    for billedteksten i rapporten bærer titlen.
+    """
     import matplotlib
 
     matplotlib.use("Agg")  # ingen skærm nødvendig
+    import matplotlib.dates as mdates
     import matplotlib.pyplot as plt
 
+    plt.rcParams.update({"font.size": 9, "axes.labelsize": 9, "xtick.labelsize": 8, "ytick.labelsize": 8,
+                         "legend.fontsize": 8})
     figure_dir.mkdir(parents=True, exist_ok=True)
     actual = test[TARGET].to_numpy()
     capacity = test["grid_capacity_kw"].to_numpy()
     site_ids = sorted(test["site_id"].unique())
 
     # Figur 1: MAE pr. ladested og model
-    fig, ax = plt.subplots(figsize=(9, 4.5))
+    fig, ax = plt.subplots(figsize=(FIGURE_WIDTH_INCH, 3.2))
     width = 0.8 / len(MODEL_ORDER)
     for i, name in enumerate(MODEL_ORDER):
         maes = []
@@ -424,12 +432,12 @@ def save_figures(test: pd.DataFrame, predictions: dict[str, np.ndarray], figure_
         offset = (i - (len(MODEL_ORDER) - 1) / 2) * width
         ax.bar(np.arange(len(site_ids)) + offset, maes, width, label=name)
     ax.set_xticks(np.arange(len(site_ids)), site_ids)
-    ax.set_ylabel("MAE (kW)")
-    ax.set_title("Gennemsnitlig fejl pr. ladested, testperiode sep.-nov. 2026 (lavere er bedre)")
-    ax.legend()
+    ax.set_xlabel("Ladested")
+    ax.set_ylabel("Gennemsnitlig fejl, MAE (kW)")
+    ax.legend(ncols=2, loc="lower center", bbox_to_anchor=(0.5, 1.0), frameon=False)
     ax.grid(axis="y", alpha=0.3)
     fig.tight_layout()
-    fig.savefig(figure_dir / "mae_pr_ladested.png", dpi=200)
+    fig.savefig(figure_dir / "mae_pr_ladested.png", dpi=FIGURE_DPI)
     plt.close(fig)
 
     # Figur 2: den uge i testperioden med flest spidslasttimer på det ladested, der har flest
@@ -442,19 +450,20 @@ def save_figures(test: pd.DataFrame, predictions: dict[str, np.ndarray], figure_
     mask = mask.to_numpy()
     hours = test.loc[mask, "hour_start"]
 
-    fig, ax = plt.subplots(figsize=(11, 4.5))
-    ax.plot(hours, actual[mask], color="black", linewidth=1.8, label="Faktisk belastning")
+    fig, ax = plt.subplots(figsize=(FIGURE_WIDTH_INCH, 3.6))
+    ax.plot(hours, actual[mask], color="black", linewidth=1.6, label="Faktisk belastning")
     for name in MODEL_ORDER:
-        ax.plot(hours, predictions[name][mask], linewidth=1.1, alpha=0.85, label=name)
+        ax.plot(hours, predictions[name][mask], linewidth=1.0, alpha=0.85, label=name)
     limit = capacity[mask][0] * PEAK_RATIO
-    ax.axhline(limit, color="red", linestyle="--", linewidth=1, label=f"Spidslastgrænse ({limit:.0f} kW)")
-    ax.set_ylabel("kW")
-    ax.set_title(f"{site_id}: prognose mod faktisk belastning, uge med spidslast (UTC)")
-    ax.legend(loc="upper left", fontsize=8)
+    ax.axhline(limit, color="dimgray", linestyle="--", linewidth=1, label=f"Spidslastgrænse ({limit:.0f} kW)")
+    ax.set_xlabel("Dato, 2026 (UTC)")
+    ax.set_ylabel("Leveret effekt (kW)")
+    ax.xaxis.set_major_locator(mdates.DayLocator())
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%d.%m."))
+    ax.legend(ncols=3, loc="lower center", bbox_to_anchor=(0.5, 1.0), frameon=False)
     ax.grid(alpha=0.3)
-    fig.autofmt_xdate()
     fig.tight_layout()
-    fig.savefig(figure_dir / "uge_med_spidslast.png", dpi=200)
+    fig.savefig(figure_dir / "uge_med_spidslast.png", dpi=FIGURE_DPI)
     plt.close(fig)
 
 
