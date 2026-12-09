@@ -177,6 +177,15 @@ class Car:
         return min(self.car_max_kw, self.charge_point.max_kw, self.wanted_kwh - self.delivered_kwh)
 
 
+def interrupted_by_fault(car: Car, hour: datetime) -> bool:
+    """Afbryder en fejl på ladestanderen bilens session i denne time?
+
+    Fejl opstår ved timens start, mens nye biler ankommer senere i timen. En bil, der sætter i, efter at fejlen er
+    rettet, må ikke afbrydes. Derfor sammenlignes med det seneste af timens start og bilens ankomst (issue #15).
+    """
+    return car.charge_point.fault_until > max(hour, car.plug_in)
+
+
 def water_fill(demands: dict[str, float], capacity: float) -> dict[str, float]:
     """Samme fordelingsregel som Site i app/domain/model.py."""
     allocation, remaining = {}, capacity
@@ -280,7 +289,7 @@ def simulate_site(rng, site, weather, sessions_out, hourly_out, faults_out, char
         delivered = 0.0
         for car in active:
             kw = allocation.get(car.session_id, 0.0)
-            if car.charge_point.fault_until > hour:  # standeren gik i fejl: sessionen afbrydes
+            if interrupted_by_fault(car, hour):  # standeren gik i fejl: sessionen afbrydes
                 kw = 0.0
                 car.plug_out = min(car.plug_out, hour)
             energy = kw  # én time
