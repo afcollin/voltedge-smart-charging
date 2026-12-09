@@ -7,12 +7,21 @@ testene kører også i CI, hvor pandas og matplotlib (requirements-ml.txt) ikke 
 from __future__ import annotations
 
 import math
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from app.domain.forecasting import PeakRiskPolicy
-from ml.train import COST_MISSED_PEAK_DKK, COST_UNNECESSARY_CAP_DKK, PEAK_RATIO, evaluate
+from ml.train import (
+    COST_MISSED_PEAK_DKK,
+    COST_UNNECESSARY_CAP_DKK,
+    PEAK_RATIO,
+    TEST_END,
+    TEST_START,
+    VALIDATION_START,
+    evaluate,
+    time_split_masks,
+)
 
 
 def test_mae_og_rmse_i_kw():
@@ -44,11 +53,20 @@ def test_evalueringen_bruger_samme_graense_som_beslutningsreglen():
 
 
 def test_tidsbaseret_split_laekker_ikke_fremtiden():
-    pd = pytest.importorskip("pandas")  # kun installeret til træning (requirements-ml.txt)
-    from ml.train import TEST_END, TEST_START, split_by_time
+    # Kører uden pandas, så den også kører i CI (time_split_masks bruger kun numpy)
+    start = datetime(2026, 8, 31, 22, tzinfo=UTC)
+    hours = [start + timedelta(hours=i) for i in range(24 * 91 + 4)]  # 2026-08-31 22:00 → 2026-12-01 01:00
+    train_mask, test_mask = time_split_masks(hours)
+    train = [h for h, keep in zip(hours, train_mask, strict=True) if keep]
+    test = [h for h, keep in zip(hours, test_mask, strict=True) if keep]
 
-    hours = pd.date_range("2026-08-31 22:00", "2026-12-01 01:00", freq="h", tz="UTC")
-    train, test = split_by_time(pd.DataFrame({"hour_start": hours}))
-    assert train["hour_start"].max() < TEST_START <= test["hour_start"].min()
-    assert test["hour_start"].max() < TEST_END
-    assert test["hour_start"].min() == datetime(2026, 9, 1, tzinfo=UTC)
+    assert max(train) < TEST_START <= min(test)  # al træning ligger før al test
+    assert min(test) == datetime(2026, 9, 1, tzinfo=UTC)
+    assert max(test) == datetime(2026, 11, 30, 23, tzinfo=UTC)  # TEST_END er eksklusiv
+    assert not (train_mask & test_mask).any()  # ingen time er både træning og test
+    assert len(train) + len(test) == len(hours) - 2  # kun timerne efter TEST_END er udeladt
+
+
+def test_valideringsperioden_ligger_i_traeningsperioden():
+    # Kvantilen vælges på valideringsperioden. Lå den i testperioden, ville testdata påvirke modelvalget.
+    assert VALIDATION_START < TEST_START < TEST_END

@@ -167,11 +167,21 @@ def load_dataset(data_dir: Path = DATA_DIR) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def split_by_time(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Tidsbaseret split: alt før TEST_START er træning, TEST_START til TEST_END er test."""
-    train = df[df["hour_start"] < TEST_START]
-    test = df[(df["hour_start"] >= TEST_START) & (df["hour_start"] < TEST_END)]
+def time_split_masks(hours: Sequence[datetime]) -> tuple[np.ndarray, np.ndarray]:
+    """Tidsbaseret split som to sand/falsk-masker (træning, test). Alt før TEST_START er træning, TEST_START til
+    TEST_END er test, og timer efter TEST_END bruges ikke.
+
+    Reglen ligger her og kun bruger numpy, så den kan testes i CI uden pandas (split_by_time bruger den).
+    """
+    train = np.array([hour < TEST_START for hour in hours], dtype=bool)
+    test = np.array([TEST_START <= hour < TEST_END for hour in hours], dtype=bool)
     return train, test
+
+
+def split_by_time(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Deler datasættet efter tid med time_split_masks (ingen tilfældig split, så fremtiden ikke lækker)."""
+    train, test = time_split_masks(df["hour_start"])
+    return df[train], df[test]
 
 
 def quantile_model(quantile: float) -> HistGradientBoostingRegressor:
