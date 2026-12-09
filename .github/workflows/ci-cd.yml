@@ -95,6 +95,23 @@ jobs:
           grep -q '"source"' forecast.json
           curl -fsS "$API/events?site_id=VE-CPH-02&limit=5" -H "X-Operator-Key: $OPERATOR_API_KEY" | grep -q LoadForecastCreated
 
+      - name: API-test med Postman-collectionen (Newman)
+        # Samme collection som i Postman. Nøglerne kommer fra CI-miljøet, ikke fra postman/local.postman_environment.json
+        run: |
+          npx --yes newman@6.2.3 run postman/VoltEdge.postman_collection.json \
+            --env-var baseUrl=http://localhost:8000 \
+            --env-var deviceKey="$DEVICE_API_KEY" \
+            --env-var operatorKey="$OPERATOR_API_KEY" \
+            --reporters cli,junit --reporter-junit-export newman/postman-junit.xml
+
+      - name: Gem Postman-testresultatet (junit)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postman-testresultat
+          path: newman/postman-junit.xml
+          if-no-files-found: ignore
+
       - name: DAST - angreb mod den kørende API (OWASP ZAP API scan)
         run: |
           mkdir -p zap && chmod 777 zap
