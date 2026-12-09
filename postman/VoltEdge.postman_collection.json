@@ -1,0 +1,1075 @@
+{
+  "info": {
+    "_postman_id": "6c1f3e0a-5b7d-4c2e-9a41-0e5d8f2b7c13",
+    "name": "VoltEdge Smart Charging API",
+    "description": "API-test af Load Management (smart charging). Mapperne køres i rækkefølge: health → ladesteder → session-flow → prognose → fejl → sikkerhed.\n\nVariabler (fra environment): baseUrl, deviceKey, operatorKey. Lokalt: vælg environmentet 'VoltEdge lokal'. I pipelinen kører collectionen med Newman.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Health",
+      "description": "Kører API'et, og svarer databasen? Bruges af overvågningen (health probe).",
+      "item": [
+        {
+          "name": "Health check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('API og database er oppe', () => {",
+                  "    pm.expect(body.status).to.eql('ok');",
+                  "    pm.expect(body.database).to.eql('ok');",
+                  "});",
+                  "pm.test('Viser om prognosen kører på model eller fallback', () => {",
+                  "    pm.expect(body.model).to.match(/^(model:.+|fallback)$/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Ladesteder (driften)",
+      "description": "Driften (X-Operator-Key) registrerer et ladested til testen og ser ladestederne. Ladestedet får et nyt id ved hver kørsel, så collectionen kan køres igen og igen mod samme database.",
+      "item": [
+        {
+          "name": "Registrér ladested",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Nyt id ved hver kørsel (fx PM-1765213200000), så testen ikke støder ind i en tidligere kørsel",
+                  "pm.collectionVariables.set('siteId', 'PM-' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', () => pm.response.to.have.status(201));",
+                  "const site = pm.response.json();",
+                  "pm.test('Ladestedet har 30 kW nettilslutning og tre ledige ladestandere', () => {",
+                  "    pm.expect(site.site_id).to.eql(pm.collectionVariables.get('siteId'));",
+                  "    pm.expect(site.grid_capacity_kw).to.eql(30);",
+                  "    pm.expect(site.charge_points).to.have.lengthOf(3);",
+                  "    site.charge_points.forEach(cp => pm.expect(cp.status).to.eql('AVAILABLE'));",
+                  "});",
+                  "pm.test('Ingen effekt er tildelt endnu', () => {",
+                  "    pm.expect(site.total_allocated_kw).to.eql(0);",
+                  "    pm.expect(site.active_sessions).to.be.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Operator-Key",
+                "value": "{{operatorKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"site_id\": \"{{siteId}}\",\n  \"name\": \"Postman testladested\",\n  \"customer_id\": \"C-POSTMAN\",\n  \"site_type\": \"PARKING\",\n  \"grid_capacity_kw\": 30,\n  \"latitude\": 55.68,\n  \"longitude\": 12.57,\n  \"charge_points\": [\n    {\n      \"charge_point_id\": \"{{siteId}}-CP1\",\n      \"max_power_kw\": 22,\n      \"vendor\": \"Zaptec\"\n    },\n    {\n      \"charge_point_id\": \"{{siteId}}-CP2\",\n      \"max_power_kw\": 22,\n      \"vendor\": \"Zaptec\"\n    },\n    {\n      \"charge_point_id\": \"{{siteId}}-CP3\",\n      \"max_power_kw\": 22,\n      \"vendor\": \"Easee\"\n    }\n  ]\n}"
+            },
+            "description": "30 kW nettilslutning og tre ladestandere på 22 kW: der er ikke strøm nok til, at to biler kan lade fuldt samtidig, så fordelingsreglen (fair_share) kan ses i mappe 3."
+          }
+        },
+        {
+          "name": "List ladesteder",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Det nye ladested er på listen', () => {",
+                  "    const ids = pm.response.json().map(s => s.site_id);",
+                  "    pm.expect(ids).to.include(pm.collectionVariables.get('siteId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Operator-Key",
+                "value": "{{operatorKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Hent ladested",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const site = pm.response.json();",
+                  "pm.test('Ladestedets tilstand: kapacitet, ingen sessioner, ingen overskridelse', () => {",
+                  "    pm.expect(site.grid_capacity_kw).to.eql(30);",
+                  "    pm.expect(site.active_sessions).to.be.empty;",
+                  "    pm.expect(site.capacity_exceeded).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Operator-Key",
+                "value": "{{operatorKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{siteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{siteId}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Session-flow",
+      "description": "Ladestanderne (X-Device-Key) starter to sessioner på 22 kW hver. Ladestedet har kun 30 kW, så effekten fordeles (15 + 15 kW). Når den ene bil kører, får den anden den frigjorte effekt (22 kW). Til sidst stoppes den anden session også, så collectionen ikke efterlader aktive sessioner.",
+      "item": [
+        {
+          "name": "Start session 1 (22 kW)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test('Alene på ladestedet: bilen får hele sin efterspørgsel (22 kW)', () => {",
+                  "    pm.expect(body.created).to.be.true;",
+                  "    pm.expect(body.session.status).to.eql('ACTIVE');",
+                  "    pm.expect(body.session.allocated_kw).to.eql(22);",
+                  "    pm.expect(body.site_total_allocated_kw).to.eql(22);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Device-Key",
+                "value": "{{deviceKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{siteId}}/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{siteId}}",
+                "sessions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{siteId}}-S1\",\n  \"charge_point_id\": \"{{siteId}}-CP1\",\n  \"requested_kw\": 22\n}"
+            }
+          }
+        },
+        {
+          "name": "Start session 2 (22 kW)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test('Effekten deles: 30 kW / 2 biler = 15 kW hver', () => {",
+                  "    pm.expect(body.session.allocated_kw).to.eql(15);",
+                  "    pm.expect(body.site_total_allocated_kw).to.eql(30);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Device-Key",
+                "value": "{{deviceKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{siteId}}/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{siteId}}",
+                "sessions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{siteId}}-S2\",\n  \"charge_point_id\": \"{{siteId}}-CP2\",\n  \"requested_kw\": 22\n}"
+            }
+          }
+        },
+        {
+          "name": "Se fordelingen",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const site = pm.response.json();",
+                  "pm.test('To aktive sessioner med 15 kW hver', () => {",
+                  "    pm.expect(site.active_sessions).to.have.lengthOf(2);",
+                  "    site.active_sessions.forEach(s => pm.expect(s.allocated_kw).to.eql(15));",
+                  "});",
+                  "pm.test('Summen overstiger aldrig nettilslutningen (invariant 1)', () => {",
+                  "    const sum = site.active_sessions.reduce((total, s) => total + s.allocated_kw, 0);",
+                  "    pm.expect(sum).to.be.at.most(site.grid_capacity_kw);",
+                  "    pm.expect(site.total_allocated_kw).to.eql(30);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Operator-Key",
+                "value": "{{operatorKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{siteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{siteId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Stop session 1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const session = pm.response.json();",
+                  "pm.test('Sessionen er afsluttet med leveret energi', () => {",
+                  "    pm.expect(session.status).to.eql('ENDED');",
+                  "    pm.expect(session.energy_kwh).to.eql(12.5);",
+                  "    pm.expect(session.ended_at).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Device-Key",
+                "value": "{{deviceKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{siteId}}/sessions/{{siteId}}-S1/stop",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{siteId}}",
+                "sessions",
+                "{{siteId}}-S1",
+                "stop"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"energy_kwh\": 12.5\n}"
+            }
+          }
+        },
+        {
+          "name": "Se omfordelingen",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const site = pm.response.json();",
+                  "pm.test('Bil 2 får den frigjorte effekt: fra 15 til 22 kW', () => {",
+                  "    pm.expect(site.active_sessions).to.have.lengthOf(1);",
+                  "    const s2 = site.active_sessions[0];",
+                  "    pm.expect(s2.session_id).to.eql(pm.collectionVariables.get('siteId') + '-S2');",
+                  "    pm.expect(s2.allocated_kw).to.eql(22);",
+                  "    pm.expect(site.total_allocated_kw).to.eql(22);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Operator-Key",
+                "value": "{{operatorKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{siteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{siteId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Stop session 2 (ryd op)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Sessionen er afsluttet', () => pm.expect(pm.response.json().status).to.eql('ENDED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Device-Key",
+                "value": "{{deviceKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{siteId}}/sessions/{{siteId}}-S2/stop",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{siteId}}",
+                "sessions",
+                "{{siteId}}-S2",
+                "stop"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"energy_kwh\": 20.1\n}"
+            },
+            "description": "Collectionen stopper de sessioner, den selv starter, så ladestedet er tomt bagefter."
+          }
+        },
+        {
+          "name": "Ladestedet er tomt igen",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const site = pm.response.json();",
+                  "pm.test('Ingen aktive sessioner og ingen tildelt effekt', () => {",
+                  "    pm.expect(site.active_sessions).to.be.empty;",
+                  "    pm.expect(site.total_allocated_kw).to.eql(0);",
+                  "    site.charge_points.forEach(cp => pm.expect(cp.status).to.eql('AVAILABLE'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Operator-Key",
+                "value": "{{operatorKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{siteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{siteId}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Prognose og spidslast",
+      "description": "Driften laver en belastningsprognose for et demo-ladested med seks ugers historik (kræver SEED_DEMO_DATA=true). Prognosen kommer fra ML-modellen eller fra fallback, og PeakRiskPolicy beslutter, om der skal en spidslastplan til. Om der kommer en plan, afhænger af historikken, så testen tjekker kun formen på planen, hvis den findes.",
+      "item": [
+        {
+          "name": "Lav prognose (24 timer)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', () => pm.response.to.have.status(201));",
+                  "const fc = pm.response.json();",
+                  "pm.collectionVariables.set('forecastId', fc.forecast_id);",
+                  "pm.test('Prognose for 24 timer fra model eller fallback', () => {",
+                  "    pm.expect(fc.site_id).to.eql(pm.collectionVariables.get('demoSiteId'));",
+                  "    pm.expect(fc.source).to.be.oneOf(['model', 'fallback']);",
+                  "    pm.expect(fc.points).to.have.lengthOf(24);",
+                  "    fc.points.forEach(p => pm.expect(p.expected_kw).to.be.at.least(0));",
+                  "});",
+                  "pm.test('Fallback oplyser hvorfor', () => {",
+                  "    if (fc.source === 'fallback') { pm.expect(fc.fallback_reason).to.be.a('string'); }",
+                  "});",
+                  "pm.test('Spidslastplanen er enten tom eller har timer og et loft pr. bil', () => {",
+                  "    if (fc.peak_plan !== null) {",
+                  "        pm.expect(fc.peak_plan.peak_hours).to.not.be.empty;",
+                  "        pm.expect(fc.peak_plan.session_cap_kw).to.be.above(0);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Operator-Key",
+                "value": "{{operatorKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{demoSiteId}}/forecasts?hours=24",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{demoSiteId}}",
+                "forecasts"
+              ],
+              "query": [
+                {
+                  "key": "hours",
+                  "value": "24"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Seneste prognose",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Det er den prognose, vi lige har lavet', () => {",
+                  "    pm.expect(pm.response.json().forecast_id).to.eql(pm.collectionVariables.get('forecastId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Operator-Key",
+                "value": "{{operatorKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{demoSiteId}}/forecasts/latest",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{demoSiteId}}",
+                "forecasts",
+                "latest"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Event: LoadForecastCreated",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Prognosen er gemt som domain event', () => {",
+                  "    const events = pm.response.json();",
+                  "    pm.expect(events).to.not.be.empty;",
+                  "    events.forEach(e => pm.expect(e.event_type).to.eql('LoadForecastCreated'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Operator-Key",
+                "value": "{{operatorKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/events?site_id={{demoSiteId}}&event_type=LoadForecastCreated&limit=5",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "events"
+              ],
+              "query": [
+                {
+                  "key": "site_id",
+                  "value": "{{demoSiteId}}"
+                },
+                {
+                  "key": "event_type",
+                  "value": "LoadForecastCreated"
+                },
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Fejl på ladestander",
+      "description": "En ladestander melder fejl (OCPP StatusNotification). Den kan ikke starte en session, før den er klar igen (invariant 3), og fejlen bliver gemt som eventet ChargePointFaulted, som driften reagerer på.",
+      "item": [
+        {
+          "name": "Meld fejl (FAULTED)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Device-Key",
+                "value": "{{deviceKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{siteId}}/charge-points/{{siteId}}-CP3/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{siteId}}",
+                "charge-points",
+                "{{siteId}}-CP3",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"FAULTED\",\n  \"error_code\": \"GroundFailure\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Se ladestanderen i fejl",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Ladestanderen står som FAULTED med fejlkoden', () => {",
+                  "    const cpId = pm.collectionVariables.get('siteId') + '-CP3';",
+                  "    const cp = pm.response.json().charge_points.find(c => c.charge_point_id === cpId);",
+                  "    pm.expect(cp.status).to.eql('FAULTED');",
+                  "    pm.expect(cp.last_error_code).to.eql('GroundFailure');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Operator-Key",
+                "value": "{{operatorKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{siteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{siteId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Start session på ladestander i fejl → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409 Conflict', () => pm.response.to.have.status(409));",
+                  "pm.test('Afvist af domænet: ChargePointUnavailable', () => {",
+                  "    pm.expect(pm.response.json().error).to.eql('ChargePointUnavailable');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Device-Key",
+                "value": "{{deviceKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{siteId}}/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{siteId}}",
+                "sessions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{siteId}}-S3\",\n  \"charge_point_id\": \"{{siteId}}-CP3\",\n  \"requested_kw\": 11\n}"
+            }
+          }
+        },
+        {
+          "name": "Event: ChargePointFaulted",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Fejlen er gemt som event med fejlkoden', () => {",
+                  "    const events = pm.response.json();",
+                  "    pm.expect(events).to.have.lengthOf(1);",
+                  "    pm.expect(events[0].charge_point_id).to.eql(pm.collectionVariables.get('siteId') + '-CP3');",
+                  "    pm.expect(events[0].payload.error_code).to.eql('GroundFailure');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Operator-Key",
+                "value": "{{operatorKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/events?site_id={{siteId}}&event_type=ChargePointFaulted",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "events"
+              ],
+              "query": [
+                {
+                  "key": "site_id",
+                  "value": "{{siteId}}"
+                },
+                {
+                  "key": "event_type",
+                  "value": "ChargePointFaulted"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Ladestanderen er klar igen (AVAILABLE)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Device-Key",
+                "value": "{{deviceKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{siteId}}/charge-points/{{siteId}}-CP3/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{siteId}}",
+                "charge-points",
+                "{{siteId}}-CP3",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"AVAILABLE\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Sikkerhed",
+      "description": "API'et afviser kald uden den rigtige nøgle (401), og en ladestanders nøgle giver ikke adgang til driftens endpoints (mindste privilegium). Ugyldigt input afvises med 422, før det når domænet.",
+      "item": [
+        {
+          "name": "Forkert nøgle → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('Svaret beder om en API-nøgle', () => {",
+                  "    pm.response.to.have.header('WWW-Authenticate', 'ApiKey');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Operator-Key",
+                "value": "forkert-noegle"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Device-nøgle på et operator-endpoint → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('En ladestander kan ikke se driftens data', () => {",
+                  "    pm.expect(pm.response.json().detail).to.include('X-Operator-Key');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Device-Key",
+                "value": "{{deviceKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites"
+              ]
+            },
+            "description": "Den gyldige X-Device-Key sendes til et endpoint, der kræver X-Operator-Key."
+          }
+        },
+        {
+          "name": "Ugyldigt input → 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422 Unprocessable Entity', () => pm.response.to.have.status(422));",
+                  "pm.test('Fejlen peger på feltet requested_kw (mindst 1,4 kW)', () => {",
+                  "    const fields = pm.response.json().detail.map(d => d.loc[d.loc.length - 1]);",
+                  "    pm.expect(fields).to.include('requested_kw');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Device-Key",
+                "value": "{{deviceKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sites/{{siteId}}/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sites",
+                "{{siteId}}",
+                "sessions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{siteId}}-S4\",\n  \"charge_point_id\": \"{{siteId}}-CP3\",\n  \"requested_kw\": 0.5\n}"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "demoSiteId",
+      "value": "VE-CPH-02",
+      "description": "Demo-ladested med historik (seed)"
+    },
+    {
+      "key": "siteId",
+      "value": "",
+      "description": "Sættes af 'Registrér ladested'"
+    },
+    {
+      "key": "forecastId",
+      "value": "",
+      "description": "Sættes af 'Lav prognose'"
+    }
+  ]
+}
