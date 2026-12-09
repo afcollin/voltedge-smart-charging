@@ -11,7 +11,9 @@ Scriptet
      gradient boosting (HistGradientBoostingRegressor, der selv håndterer NaN i lag-features) og gradient
      boosting, der forudsiger en høj kvantil i stedet for gennemsnittet (se nedenfor),
   4. måler MAE og RMSE i kW, recall og precision for spidslasttimer og omkostningen i kroner,
-  5. skriver resultattabeller (markdown) til skærmen og gemmer figurerne i ml/figurer/.
+  5. måler, hvor følsom kvantilmodellen er for temperaturen (testdata kender den målte temperatur, drift kun en
+     vejrprognose, se temperature_sensitivity),
+  6. skriver resultattabeller (markdown) til skærmen og gemmer figurerne i ml/figurer/.
 
 Hvorfor en kvantilmodel? En model, der minimerer den gennemsnitlige fejl, forudsiger det forventede niveau og
 rammer næsten aldrig de sjældne spidser over 90 % af nettilslutningen. Beslutningen handler netop om spidserne,
@@ -42,7 +44,8 @@ from sklearn.linear_model import LinearRegression
 from sklearn.pipeline import make_pipeline
 
 from app.domain.forecasting import FEATURES, PeakRiskPolicy, SeasonalNaiveForecaster, build_features
-from app.domain.model import SiteType
+from app.domain.model import Location, SiteType
+from app.weather import ClimateNormalWeather
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -69,6 +72,9 @@ BOOSTING = "Gradient boosting"
 QUANTILE = "Gradient boosting (kvantil)"
 MODEL_ORDER = (BASELINE, LINEAR, BOOSTING, QUANTILE)
 QUANTILES = (0.8, 0.9, 0.95, 0.975)  # kandidater, der afprøves på valideringsperioden
+
+# Tænkt fejl på en vejrprognose for de næste timer (spredning i °C). Bruges kun i følsomhedsanalysen.
+TEMPERATURE_FORECAST_ERROR_C = 2.0
 
 
 # --- Evaluering (kun numpy) ---------------------------------------------------------
@@ -160,6 +166,8 @@ def load_dataset(data_dir: Path = DATA_DIR) -> pd.DataFrame:
                     "hour_start": hour,
                     **features,
                     "physical_max_kw": float(physical_max[site_id]),
+                    "latitude": float(site["latitude"]),
+                    "longitude": float(site["longitude"]),
                     "baseline_kw": baseline.predict(hour, history),
                     TARGET: float(actual),
                 }
@@ -199,10 +207,18 @@ def candidate_models(quantile: float) -> dict[str, Any]:
     }
 
 
-def _fit_predict(model: Any, train: pd.DataFrame, data: pd.DataFrame) -> np.ndarray:
-    """Træner og forudsiger. Prognosen klippes til [0, fysisk maks.] ligesom i LoadForecastService."""
+def _fit(model: Any, train: pd.DataFrame) -> Any:
     model.fit(train[list(FEATURES)].to_numpy(), train[TARGET].to_numpy())
+    return model
+
+
+def _predict(model: Any, data: pd.DataFrame) -> np.ndarray:
+    """Prognosen klippes til [0, fysisk maks.] ligesom i LoadForecastService."""
     return np.clip(model.predict(data[list(FEATURES)].to_numpy()), 0.0, data["physical_max_kw"].to_numpy())
+
+
+def _fit_predict(model: Any, train: pd.DataFrame, data: pd.DataFrame) -> np.ndarray:
+    return _predict(_fit(model, train), data)
 
 
 def choose_quantile(train: pd.DataFrame) -> tuple[float, str]:
@@ -236,6 +252,48 @@ def predict_all(train: pd.DataFrame, test: pd.DataFrame, quantile: float) -> dic
     for name, model in candidate_models(quantile).items():
         predictions[name] = _fit_predict(model, train, test)
     return predictions
+
+
+def temperature_sensitivity(train: pd.DataFrame, test: pd.DataFrame, quantile: float) -> str:
+    """Hvor meget afhænger resultatet af, at testen kender den målte temperatur? (Simons review af PR #11)
+
+    I testdata står den temperatur, der faktisk blev målt i prognosetimen. I drift kender vi den ikke på
+    forhånd: OpenMeteoWeather leverer en vejrprognose, og ClimateNormalWeather (normaltemperatur) bruges, hvis
+    API'et ikke svarer. Vi har ikke historiske vejrprognoser, så kvantilmodellen evalueres med tre temperaturer:
+      1. målt temperatur (kendt fremtid, bedste tilfælde, det er tallene i hovedtabellen),
+      2. målt temperatur + en tænkt prognosefejl (normalfordelt, spredning TEMPERATURE_FORECAST_ERROR_C),
+      3. normaltemperatur for måned og tidspunkt, præcis som fallbacken i drift (værste tilfælde: ingen prognose).
+    Modellen trænes én gang. Kun temperaturen i testdata skiftes ud.
+    """
+    model = _fit(quantile_model(quantile), train)
+    normal = ClimateNormalWeather()
+    rng = np.random.default_rng(42)  # fast seed, så tabellen kan genskabes
+    measured = test["temperature_c"].to_numpy()
+    scenarios = {
+        "Målt temperatur (kendt fremtid)": measured,
+        f"Målt + prognosefejl (± {TEMPERATURE_FORECAST_ERROR_C:.0f} °C)": measured
+        + rng.normal(0.0, TEMPERATURE_FORECAST_ERROR_C, len(test)),
+        "Normaltemperatur (fallback i drift)": np.array(
+            [
+                normal.temperatures(Location(lat, lon), [hour])[0]
+                for lat, lon, hour in zip(test["latitude"], test["longitude"], test["hour_start"], strict=True)
+            ]
+        ),
+    }
+    actual = test[TARGET].to_numpy()
+    capacity = test["grid_capacity_kw"].to_numpy()
+    lines = [
+        "| Temperatur i test | MAE (kW) | Recall spidslast | Precision spidslast | Oversete | Unødige | Omkostning |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for label, temperatures in scenarios.items():
+        predicted = _predict(model, test.assign(temperature_c=temperatures))
+        m = evaluate(actual, predicted, capacity)
+        lines.append(
+            f"| {label} | {m.mae_kw:.2f} | {_pct(m.recall)} | {_pct(m.precision)} "
+            f"| {m.missed_peaks} | {m.unnecessary_caps} | {_kr(m.cost_dkk)} |"
+        )
+    return "\n".join(lines)
 
 
 # --- Rapportering ---------------------------------------------------------------------
@@ -353,6 +411,8 @@ def main() -> None:
     print(f"\nValgt kvantil: {quantile:.1%} (laveste omkostning)\n")
     predictions = predict_all(train, test, quantile)
     print(results_tables(test, predictions))
+    print(f"\nFølsomhed for temperaturen, kvantilmodel {quantile:.1%} (i drift kendes kun en vejrprognose):\n")
+    print(temperature_sensitivity(train, test, quantile))
     save_figures(test, predictions)
     print(f"\nFigurer gemt i {FIGURE_DIR.relative_to(ROOT)}")
 

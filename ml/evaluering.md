@@ -15,6 +15,8 @@ fremmest kunne se spidslasttimerne komme. En lille gennemsnitlig fejl er ikke no
 
 - **Data:** `data/synthetic/site_hourly_load.csv`, 6 ladesteder × 16.776 timer (2025-01-01 → 2026-11-30, UTC).
   Target er `delivered_kw` (leveret effekt i timen). Temperaturen er rigtige målinger fra Open-Meteo.
+  **Bemærk:** testen bruger den målte temperatur i prognosetimen, som man ikke kender på forhånd i drift (se
+  afsnittet "Temperaturen: målt i testen, prognose i drift" nedenfor).
 - **Features:** de 10 `FEATURES` fra domænet, bygget med `build_features()`, så træning og drift er ens:
   time, ugedag, weekend, måned, temperatur, belastning for 24 og 168 timer siden, nettilslutning, antal
   ladestandere og ladestedstype.
@@ -67,7 +69,30 @@ perioder ligger i træningsperioden, så testperioden bruges kun til den endelig
 | Gradient boosting | **8,18** | **13,00** | 0 % | – | 99 | 0 | 495.000 kr |
 | Gradient boosting (kvantil 95 %) | 18,61 | 23,90 | **74 %** | 21 % | 26 | 267 | **210.100 kr** |
 
-"–" betyder, at modellen aldrig forudsagde spidslast, så precision ikke kan beregnes.
+"–" betyder, at modellen aldrig forudsagde spidslast, så precision ikke kan beregnes. Tabellen er målt med
+**kendt fremtidig temperatur** (bedste tilfælde), se næste afsnit.
+
+### Temperaturen: målt i testen, prognose i drift
+
+I testdata står den temperatur, der faktisk blev **målt** i prognosetimen. I drift kender vi den ikke på
+forhånd: `OpenMeteoWeather` leverer en **vejrprognose**, og falder API'et ud, bruger `ClimateNormalWeather`
+normaltemperaturen. Testen ovenfor har altså adgang til en oplysning, der ikke findes, når beslutningen træffes
+(påpeget i Simons review af PR #11). Vi har ikke historiske vejrprognoser for perioden, så vi har målt, hvor
+følsom kvantilmodellen er for temperaturen. Modellen trænes én gang, og kun temperaturen i testdata skiftes ud
+(`temperature_sensitivity()` i [train.py](train.py)):
+
+| Temperatur i test | MAE (kW) | Recall spidslast | Precision spidslast | Oversete | Unødige | Omkostning |
+|---|---:|---:|---:|---:|---:|---:|
+| Målt temperatur (kendt fremtid, bedste tilfælde) | 18,61 | 74 % | 21 % | 26 | 267 | 210.100 kr |
+| Målt + tænkt prognosefejl (spredning 2 °C) | 18,67 | 71 % | 21 % | 29 | 266 | 224.800 kr |
+| Normaltemperatur (fallback i drift, ingen prognose) | 18,57 | 73 % | 22 % | 27 | 258 | 212.400 kr |
+
+En rigtig vejrprognose for de næste timer ligger mellem de to yderpunkter "målt" og "normaltemperatur". I
+alle tre tilfælde koster kvantilmodellen 210.000-225.000 kr, under halvdelen af baselines 479.200 kr (baseline
+bruger ikke temperaturen). Konklusionen holder altså, men omkostningen i drift skal forventes at være op til
+ca. 15.000 kr højere end hovedtabellen. At normaltemperaturen næsten er lige så god, viser også, at
+temperaturen kun betyder lidt i de syntetiske data. Tidspunktet og belastningen i går og for en uge siden
+betyder mere.
 
 ### Pr. ladested (bias pr. ladestedstype)
 
@@ -111,7 +136,9 @@ spidslastgrænsen på 99 kW, når den faktiske belastning (sort) gør det.*
 ## Anbefaling til dag 2
 
 Brug **gradient boosting med 95 %-kvantil** som driftsmodel i `models/load_forecast.joblib`, for den
-understøtter beslutningen bedst målt i kroner. Den overholder modelkontrakten i `app/ml_adapter.py`, fordi den
+understøtter beslutningen bedst målt i kroner, også når temperaturen ikke er kendt på forhånd (ca. 210.000-225.000
+kr mod baselines 479.200 kr). Beløbene er målt på syntetiske data med tænkte priser og er et estimat af
+størrelsesordenen, ikke en forventet besparelse. Den overholder modelkontrakten i `app/ml_adapter.py`, fordi den
 stadig forudsiger kW pr. time med de samme `FEATURES`. Til den taktiske BI-beslutning ("har ladestedet brug for
 en større nettilslutning?") er en model, der forudsiger gennemsnittet, mere retvisende. Det noteres i
 modelkortet.
@@ -120,6 +147,9 @@ modelkortet.
 
 - Data er **syntetiske** (`data/generate.py`), kun temperaturen er rigtig. Resultaterne viser metoden, ikke
   VoltEdges virkelige træfsikkerhed.
+- Testen kender den **målte temperatur** i prognosetimen, drift kun en vejrprognose. Følsomhedsanalysen
+  ovenfor erstatter ikke en evaluering med rigtige historiske vejrprognoser (fx Open-Meteos
+  *Historical Forecast API*). Den kan laves senere, hvis temperaturen skal betyde mere i modellen.
 - 99 spidslasttimer i testperioden er få. Recall på enkelte ladesteder (fx 1 time i Odense) er derfor usikker.
 - Testperioden er efterår. Modellen er ikke målt på en vinter, hvor kulde giver længere ladesessioner.
 - Prognosen bruger belastningen for 24 og 168 timer siden. Prognoser mere end 24 timer frem kender ikke
