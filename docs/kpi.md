@@ -249,7 +249,7 @@ RETURN
 ```
 
 Væksten vises pr. måned. 2026 har kun data til og med november, så året 2026 kan ikke sammenlignes direkte med
-hele 2025. I data ligger væksten mellem 10 % og 24 % pr. måned (lavest i oktober med 9,8 %, højest i januar med 23,7 %).
+hele 2025. I data ligger væksten mellem 9,8 % og 23,7 % pr. måned (lavest i oktober, højest i januar).
 
 Energi og omsætning tages fra ladesessionerne, fordi ladesessionen er afregningsgrundlaget. Omsætningen er salg af energi.
 Det faste abonnement i kontrakten (`monthly_fee_dkk`) er ikke med.
