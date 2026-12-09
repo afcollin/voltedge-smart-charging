@@ -323,6 +323,9 @@ Eksamensopgaven tillader syntetiske data. `data/generate.py` simulerer 23 måned
 november 2026) for seks fiktive ladesteder: ankomster efter kundetype og døgn, vækst i elbiler, smart charging
 med samme fordelingsregel som domænet, fejl på ladestandere og priser. Temperaturerne er **rigtige målinger** fra
 [Open-Meteo](https://open-meteo.com) (CC BY 4.0), så sammenhængen mellem kulde og ladebehov er realistisk.
+`data/external/weather_forecast_hourly.csv` er de prognoser, Open-Meteo lavede dagen før (Previous Runs API,
+`temperature_2m_previous_day1`, CC BY 4.0) for juli-november 2026. Evalueringen af ML-modellen bruger dem, fordi
+man i drift kun kender en vejrprognose (hentes igen med `python -m ml.train --hent-vejrprognoser`).
 Alle kunde- og stednavne er opdigtede.
 
 ## Projektstruktur

@@ -1,0 +1,4 @@
+# Kun til træning og evaluering af belastningsmodellen (ml/train.py). Kommer ikke med i API-imaget.
+-r requirements.txt
+pandas==3.1.2
+matplotlib==3.11.2
