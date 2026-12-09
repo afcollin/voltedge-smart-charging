@@ -11,9 +11,12 @@ Scriptet
      gradient boosting (HistGradientBoostingRegressor, der selv håndterer NaN i lag-features) og gradient
      boosting, der forudsiger en høj kvantil i stedet for gennemsnittet (se nedenfor),
   4. måler MAE og RMSE i kW, recall og precision for spidslasttimer og omkostningen i kroner,
-  5. måler, hvor følsom kvantilmodellen er for temperaturen (testdata kender den målte temperatur, drift kun en
-     vejrprognose, se temperature_sensitivity),
-  6. skriver resultattabeller (markdown) til skærmen og gemmer figurerne i ml/figurer/.
+  5. skriver resultattabeller (markdown) til skærmen og gemmer figurerne i ml/figurer/.
+
+Temperaturen: træningen bruger den målte temperatur, men validering og test bruger den temperatur, man kendte
+dagen før (Open-Meteos arkiv af gamle prognoser i data/external/weather_forecast_hourly.csv). I drift får
+PeakRiskPolicy jo kun en vejrprognose, så den målte temperatur i prognosetimen ville gøre resultatet for godt.
+temperature_sensitivity viser forskellen.
 
 Hvorfor en kvantilmodel? En model, der minimerer den gennemsnitlige fejl, forudsiger det forventede niveau og
 rammer næsten aldrig de sjældne spidser over 90 % af nettilslutningen. Beslutningen handler netop om spidserne,
@@ -30,10 +33,14 @@ Beregningen af målene (evaluate) bruger kun numpy, så den kan testes i CI uden
 
 from __future__ import annotations
 
+import argparse
+import csv
+import json
 import math
+import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -52,6 +59,7 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "data" / "synthetic"
+FORECAST_WEATHER_FILE = ROOT / "data" / "external" / "weather_forecast_hourly.csv"
 FIGURE_DIR = ROOT / "ml" / "figurer"
 
 TARGET = "delivered_kw"
@@ -131,9 +139,51 @@ def evaluate(
 # --- Data og features -----------------------------------------------------------------
 
 
-def load_dataset(data_dir: Path = DATA_DIR) -> pd.DataFrame:
-    """Én række pr. ladested og time med FEATURES, target, baseline-prognose og ladestedets data."""
+def fetch_forecast_weather(data_dir: Path = DATA_DIR, path: Path = FORECAST_WEATHER_FILE) -> None:
+    """Henter de prognoser, Open-Meteo lavede dagen før, for hver by og time i validerings- og testperioden.
+
+    Kilden er Open-Meteos Previous Runs API (variablen temperature_2m_previous_day1, CC BY 4.0). Filen gemmes med
+    samme kolonner som weather_hourly.csv, så evalueringen kan køre uden internet.
+    """
+    cities: dict[str, tuple[float, float]] = {}
+    with (data_dir / "sites.csv").open(encoding="utf-8") as f:
+        for site in csv.DictReader(f):
+            cities[site["city"]] = (float(site["latitude"]), float(site["longitude"]))
+    rows = []
+    for city, (lat, lon) in cities.items():
+        url = (
+            "https://previous-runs-api.open-meteo.com/v1/forecast?"
+            f"latitude={lat}&longitude={lon}&start_date={VALIDATION_START:%Y-%m-%d}"
+            f"&end_date={TEST_END - timedelta(days=1):%Y-%m-%d}&hourly=temperature_2m_previous_day1&timezone=UTC"
+        )
+        with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310 (fast https-adresse)
+            hourly = json.load(response)["hourly"]
+        rows += [
+            (city, f"{t}:00+00:00", temp)
+            for t, temp in zip(hourly["time"], hourly["temperature_2m_previous_day1"], strict=True)
+            if temp is not None
+        ]
+        print(f"  vejrprognoser hentet: {city} ({len(hourly['time'])} timer)")
+    with path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["city", "hour_start", "temperature_c"])
+        writer.writerows(rows)
+
+
+def load_dataset(data_dir: Path = DATA_DIR, forecast_file: Path = FORECAST_WEATHER_FILE) -> pd.DataFrame:
+    """Én række pr. ladested og time med FEATURES, target, baseline-prognose og ladestedets data.
+
+    temperature_c er den målte temperatur. forecast_temperature_c er prognosen fra dagen før (kun i validerings- og
+    testperioden, ellers NaN).
+    """
     import pandas as pd
+
+    forecasts = pd.read_csv(forecast_file)
+    forecasts["hour_start"] = pd.to_datetime(forecasts["hour_start"], utc=True)
+    forecast_by_city_hour = {
+        (city, ts.to_pydatetime()): temp
+        for city, ts, temp in zip(forecasts["city"], forecasts["hour_start"], forecasts["temperature_c"], strict=True)
+    }
 
     load = pd.read_csv(data_dir / "site_hourly_load.csv")
     load["hour_start"] = pd.to_datetime(load["hour_start"], utc=True)
@@ -165,6 +215,7 @@ def load_dataset(data_dir: Path = DATA_DIR) -> pd.DataFrame:
                     "site_type": site_type.value,
                     "hour_start": hour,
                     **features,
+                    "forecast_temperature_c": forecast_by_city_hour.get((site["city"], hour), math.nan),
                     "physical_max_kw": float(physical_max[site_id]),
                     "latitude": float(site["latitude"]),
                     "longitude": float(site["longitude"]),
@@ -190,6 +241,18 @@ def split_by_time(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Deler datasættet efter tid med time_split_masks (ingen tilfældig split, så fremtiden ikke lækker)."""
     train, test = time_split_masks(df["hour_start"])
     return df[train], df[test]
+
+
+def known_in_advance(data: pd.DataFrame) -> pd.DataFrame:
+    """Validering og test: temperaturen erstattes med prognosen fra dagen før, altså det, man vidste, da
+    beslutningen skulle træffes. Den målte temperatur gemmes i measured_temperature_c (til følsomhedsanalysen).
+
+    Træningen beholder den målte temperatur. FEATURES ændres ikke, kun kilden til temperature_c.
+    """
+    missing = int(data["forecast_temperature_c"].isna().sum())
+    if missing:
+        raise ValueError(f"{missing} timer mangler prognosetemperatur. Kør python -m ml.train --hent-vejrprognoser")
+    return data.assign(measured_temperature_c=data["temperature_c"], temperature_c=data["forecast_temperature_c"])
 
 
 def quantile_model(quantile: float) -> HistGradientBoostingRegressor:
@@ -224,11 +287,11 @@ def _fit_predict(model: Any, train: pd.DataFrame, data: pd.DataFrame) -> np.ndar
 def choose_quantile(train: pd.DataFrame) -> tuple[float, str]:
     """Vælger den kvantil, der giver den laveste omkostning i kroner på valideringsperioden.
 
-    Modellen trænes på træningsdata før VALIDATION_START og evalueres på resten af træningsperioden, så
-    testdata ikke bruges til at vælge modellen. Returnerer kvantilen og en markdowntabel med resultaterne.
+    Modellen trænes på træningsdata før VALIDATION_START og evalueres på resten af træningsperioden med
+    prognosetemperaturen, så testdata ikke bruges til at vælge modellen. Returnerer kvantilen og en markdowntabel.
     """
     fit = train[train["hour_start"] < VALIDATION_START]
-    validation = train[train["hour_start"] >= VALIDATION_START]
+    validation = known_in_advance(train[train["hour_start"] >= VALIDATION_START])
     lines = [
         "| Kvantil | MAE (kW) | Recall spidslast | Precision spidslast | Oversete | Unødige | Omkostning |",
         "|---:|---:|---:|---:|---:|---:|---:|",
@@ -247,7 +310,10 @@ def choose_quantile(train: pd.DataFrame) -> tuple[float, str]:
 
 
 def predict_all(train: pd.DataFrame, test: pd.DataFrame, quantile: float) -> dict[str, np.ndarray]:
-    """Prognoser på testdata for alle fire modeller (ML-modellerne trænes på hele træningsperioden)."""
+    """Prognoser på testdata for alle fire modeller (ML-modellerne trænes på hele træningsperioden).
+
+    `test` skal komme fra known_in_advance, så prognoserne bygger på den temperatur, man kendte dagen før.
+    """
     predictions = {BASELINE: np.clip(test["baseline_kw"].to_numpy(), 0.0, test["physical_max_kw"].to_numpy())}
     for name, model in candidate_models(quantile).items():
         predictions[name] = _fit_predict(model, train, test)
@@ -255,25 +321,20 @@ def predict_all(train: pd.DataFrame, test: pd.DataFrame, quantile: float) -> dic
 
 
 def temperature_sensitivity(train: pd.DataFrame, test: pd.DataFrame, quantile: float) -> str:
-    """Hvor meget afhænger resultatet af, at testen kender den målte temperatur? (Simons review af PR #11)
+    """Hvor meget betyder det, hvilken temperatur testen kender? (Simons review af PR #11)
 
-    I testdata står den temperatur, der faktisk blev målt i prognosetimen. I drift kender vi den ikke på
-    forhånd: OpenMeteoWeather leverer en vejrprognose, og ClimateNormalWeather (normaltemperatur) bruges, hvis
-    API'et ikke svarer. Vi har ikke historiske vejrprognoser, så kvantilmodellen evalueres med tre temperaturer:
-      1. målt temperatur (kendt fremtid, bedste tilfælde, det er tallene i hovedtabellen),
-      2. målt temperatur + en tænkt prognosefejl (normalfordelt, spredning TEMPERATURE_FORECAST_ERROR_C),
-      3. normaltemperatur for måned og tidspunkt, præcis som fallbacken i drift (værste tilfælde: ingen prognose).
-    Modellen trænes én gang. Kun temperaturen i testdata skiftes ud.
+    Kvantilmodellen trænes én gang og evalueres på testperioden med tre temperaturer:
+      1. prognosen fra dagen før (det, man ved i drift, og det, hovedtabellen bygger på),
+      2. den målte temperatur (kendt fremtid, derfor en øvre grænse for, hvor god modellen kan være),
+      3. normaltemperaturen for måned og tidspunkt, som ClimateNormalWeather giver, hvis vejr-API'et er nede.
+    `test` skal komme fra known_in_advance, så den målte temperatur ligger i measured_temperature_c.
     """
     model = _fit(quantile_model(quantile), train)
     normal = ClimateNormalWeather()
-    rng = np.random.default_rng(42)  # fast seed, så tabellen kan genskabes
-    measured = test["temperature_c"].to_numpy()
     scenarios = {
-        "Målt temperatur (kendt fremtid)": measured,
-        f"Målt + prognosefejl (± {TEMPERATURE_FORECAST_ERROR_C:.0f} °C)": measured
-        + rng.normal(0.0, TEMPERATURE_FORECAST_ERROR_C, len(test)),
-        "Normaltemperatur (fallback i drift)": np.array(
+        "Prognose fra dagen før (som i drift)": test["temperature_c"].to_numpy(),
+        "Målt temperatur (kendt fremtid, øvre grænse)": test["measured_temperature_c"].to_numpy(),
+        "Normaltemperatur (fallback, hvis vejr-API'et er nede)": np.array(
             [
                 normal.temperatures(Location(lat, lon), [hour])[0]
                 for lat, lon, hour in zip(test["latitude"], test["longitude"], test["hour_start"], strict=True)
@@ -400,18 +461,27 @@ def save_figures(test: pd.DataFrame, predictions: dict[str, np.ndarray], figure_
 
 def main() -> None:
     """Hele forløbet: data → tidsbaseret split → valg af kvantil → træning → evaluering → figurer."""
+    parser = argparse.ArgumentParser(description="Træning og evaluering af belastningsmodellen")
+    parser.add_argument(
+        "--hent-vejrprognoser", action="store_true", help="hent gamle vejrprognoser fra Open-Meteo igen"
+    )
+    if parser.parse_args().hent_vejrprognoser:
+        print("Henter gamle vejrprognoser fra Open-Meteo …")
+        fetch_forecast_weather()
+
     df = load_dataset()
     train, test = split_by_time(df)
+    test = known_in_advance(test)  # testen kender kun prognosen fra dagen før, ligesom i drift
     for label, part in (("Træning", train), ("Test", test)):
         first, last = part["hour_start"].min(), part["hour_start"].max()
         print(f"{label}: {len(part)} timer ({first:%Y-%m-%d} til {last:%Y-%m-%d})")
     quantile, validation_table = choose_quantile(train)
-    print("\nValg af kvantil på valideringsperioden (2026-07-01 til 2026-08-31):\n")
+    print("\nValg af kvantil på valideringsperioden (2026-07-01 til 2026-08-31, prognosetemperatur):\n")
     print(validation_table)
     print(f"\nValgt kvantil: {quantile:.1%} (laveste omkostning)\n")
     predictions = predict_all(train, test, quantile)
     print(results_tables(test, predictions))
-    print(f"\nFølsomhed for temperaturen, kvantilmodel {quantile:.1%} (i drift kendes kun en vejrprognose):\n")
+    print(f"\nFølsomhed for temperaturen, kvantilmodel {quantile:.1%}:\n")
     print(temperature_sensitivity(train, test, quantile))
     save_figures(test, predictions)
     print(f"\nFigurer gemt i {FIGURE_DIR.relative_to(ROOT)}")
