@@ -53,10 +53,10 @@ perioder ligger i træningsperioden, så testperioden bruges kun til den endelig
 
 | Kvantil | MAE (kW) | Recall spidslast | Precision spidslast | Oversete | Unødige | Omkostning |
 |---:|---:|---:|---:|---:|---:|---:|
-| 80 % | 9,65 | 8 % | 25 % | 45 | 12 | 228.600 kr |
-| 90 % | 13,60 | 31 % | 21 % | 34 | 56 | 186.800 kr |
-| **95 %** | 18,41 | 67 % | 20 % | 16 | 130 | **119.000 kr** |
-| 97,5 % | 23,22 | 84 % | 13 % | 8 | 277 | 123.100 kr |
+| 80 % | 9,63 | 10 % | 19 % | 44 | 21 | 226.300 kr |
+| 90 % | 13,61 | 41 % | 21 % | 29 | 74 | 167.200 kr |
+| **95 %** | 18,31 | 71 % | 20 % | 14 | 141 | **112.300 kr** |
+| 97,5 % | 23,31 | 80 % | 12 % | 10 | 280 | 134.000 kr |
 
 95 %-kvantilen har den laveste omkostning og bruges i sammenligningen nedenfor.
 
@@ -64,10 +64,10 @@ perioder ligger i træningsperioden, så testperioden bruges kun til den endelig
 
 | Model | MAE (kW) | RMSE (kW) | Recall spidslast | Precision spidslast | Oversete | Unødige | Omkostning |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Baseline (sæson-naiv) | 8,44 | 13,71 | 4 % | 22 % | 95 | 14 | 479.200 kr |
+| Baseline (sæson-naiv) | 8,44 | 13,70 | 4 % | 22 % | 95 | 14 | 479.200 kr |
 | Lineær regression | 9,51 | 14,80 | 0 % | – | 99 | 0 | 495.000 kr |
-| Gradient boosting | **8,18** | **13,00** | 0 % | – | 99 | 0 | 495.000 kr |
-| Gradient boosting (kvantil 95 %) | 18,61 | 23,90 | **74 %** | 21 % | 26 | 267 | **210.100 kr** |
+| Gradient boosting | **8,16** | **12,99** | 0 % | – | 99 | 0 | 495.000 kr |
+| Gradient boosting (kvantil 95 %) | 18,84 | 24,21 | **73 %** | 22 % | 27 | 262 | **213.600 kr** |
 
 "–" betyder, at modellen aldrig forudsagde spidslast, så precision ikke kan beregnes. Tabellen er målt med
 **kendt fremtidig temperatur** (bedste tilfælde), se næste afsnit.
@@ -83,27 +83,27 @@ følsom kvantilmodellen er for temperaturen. Modellen trænes én gang, og kun t
 
 | Temperatur i test | MAE (kW) | Recall spidslast | Precision spidslast | Oversete | Unødige | Omkostning |
 |---|---:|---:|---:|---:|---:|---:|
-| Målt temperatur (kendt fremtid, bedste tilfælde) | 18,61 | 74 % | 21 % | 26 | 267 | 210.100 kr |
-| Målt + tænkt prognosefejl (spredning 2 °C) | 18,67 | 71 % | 21 % | 29 | 266 | 224.800 kr |
-| Normaltemperatur (fallback i drift, ingen prognose) | 18,57 | 73 % | 22 % | 27 | 258 | 212.400 kr |
+| Målt temperatur (kendt fremtid, bedste tilfælde) | 18,84 | 73 % | 22 % | 27 | 262 | 213.600 kr |
+| Målt + tænkt prognosefejl (spredning 2 °C) | 18,90 | 74 % | 22 % | 26 | 254 | 206.200 kr |
+| Normaltemperatur (fallback i drift, ingen prognose) | 18,78 | 72 % | 22 % | 28 | 253 | 215.900 kr |
 
 En rigtig vejrprognose for de næste timer ligger mellem de to yderpunkter "målt" og "normaltemperatur". I
-alle tre tilfælde koster kvantilmodellen 210.000-225.000 kr, under halvdelen af baselines 479.200 kr (baseline
-bruger ikke temperaturen). Konklusionen holder altså, men omkostningen i drift skal forventes at være op til
-ca. 15.000 kr højere end hovedtabellen. At normaltemperaturen næsten er lige så god, viser også, at
-temperaturen kun betyder lidt i de syntetiske data. Tidspunktet og belastningen i går og for en uge siden
+alle tre tilfælde koster kvantilmodellen 206.000-216.000 kr, under halvdelen af baselines 479.200 kr (baseline
+bruger ikke temperaturen). Forskellen mellem de tre er højst ca. 10.000 kr (2-3 spidslasttimer) og skyldes
+tilfældigheder, ikke at prognosefejlen hjælper. Konklusionen holder altså, også uden kendt fremtidig temperatur.
+At normaltemperaturen næsten er lige så god, viser også, at temperaturen kun betyder lidt i de syntetiske data. Tidspunktet og belastningen i går og for en uge siden
 betyder mere.
 
 ### Pr. ladested (bias pr. ladestedstype)
 
 | Ladested | Type | Spidslasttimer | Baseline | Gradient boosting | Kvantil 95 %: recall | Kvantil 95 %: omkostning |
 |---|---|---:|---:|---:|---:|---:|
-| VE-AAL-01 | PUBLIC | 0 | MAE 7,97 | MAE 7,56 | – | 0 kr |
-| VE-AAR-01 | PUBLIC | 0 | MAE 9,82 | MAE 9,16 | – | 0 kr |
-| VE-CPH-01 | RESIDENTIAL | 34 | MAE 6,49 | MAE 6,45 | 62 % | 92.300 kr |
-| VE-CPH-02 | RESIDENTIAL | 54 | MAE 8,61 | MAE 8,52 | 93 % | 64.400 kr |
-| VE-KOL-01 | FLEET | 10 | MAE 8,41 | MAE 8,26 | 20 % | 48.400 kr |
-| VE-ODE-01 | PARKING | 1 | MAE 9,34 | MAE 9,15 | 0 % | 5.000 kr |
+| VE-AAL-01 | PUBLIC | 0 | MAE 7,98 | MAE 7,56 | – | 0 kr |
+| VE-AAR-01 | PUBLIC | 0 | MAE 9,83 | MAE 9,15 | – | 0 kr |
+| VE-CPH-01 | RESIDENTIAL | 34 | MAE 6,47 | MAE 6,42 | 65 % | 86.700 kr |
+| VE-CPH-02 | RESIDENTIAL | 54 | MAE 8,61 | MAE 8,54 | 91 % | 68.800 kr |
+| VE-KOL-01 | FLEET | 10 | MAE 8,41 | MAE 8,21 | 10 % | 53.100 kr |
+| VE-ODE-01 | PARKING | 1 | MAE 9,35 | MAE 9,07 | 0 % | 5.000 kr |
 
 Den fulde tabel med alle fire modeller pr. ladested skrives af `python -m ml.train`.
 
@@ -122,16 +122,18 @@ spidslastgrænsen på 99 kW, når den faktiske belastning (sort) gør det.*
 1. **Den laveste gennemsnitlige fejl giver ikke den bedste beslutning.** Almindelig gradient boosting slår
    baseline på MAE og RMSE på alle seks ladesteder, men finder ikke én eneste af de 99 spidslasttimer. Den
    forudsiger gennemsnittet, og gennemsnittet når sjældent op over 90 % af kapaciteten. Kvantilmodellen har en
-   mere end dobbelt så stor MAE, men finder 74 % af spidslasttimerne og koster mindre end halvdelen af baseline
-   (210.100 kr mod 479.200 kr).
-2. **Prisen er flere unødige begrænsninger:** 267 i testperioden, dvs. ca. 4 ud af 5 alarmer er falske. Med
+   mere end dobbelt så stor MAE, men finder 73 % af spidslasttimerne og koster mindre end halvdelen af baseline
+   (213.600 kr mod 479.200 kr).
+2. **Prisen er flere unødige begrænsninger:** 262 i testperioden, dvs. ca. 4 ud af 5 alarmer er falske. Med
    de tænkte priser kan det betale sig, fordi en overset spidslast koster mere end 16 unødige begrænsninger.
    Ændres forholdet mellem priserne, skal kvantilen vælges igen.
 3. **Lineær regression er dårligst.** Den behandler fx timen som et tal fra 0 til 23 og kan derfor ikke se, at
    belastningen topper om aftenen og falder igen om natten. En træbaseret model kan se den slags mønstre.
-4. **Bias pr. ladestedstype:** modellen er god på boligladesteder (RESIDENTIAL, 62-93 % recall), hvor
-   spidserne følger et fast døgnmønster. På erhvervsladestedet i Kolding (FLEET, 20 %) og P-huset i Odense
-   (PARKING, 1 spidslasttime) er spidserne sjældne og uregelmæssige, så modellen ser dem dårligt komme.
+4. **Bias pr. ladestedstype:** modellen er god på boligladesteder (RESIDENTIAL, 65-91 % recall), hvor
+   spidserne følger et fast døgnmønster. På erhvervsladestedet i Kolding (FLEET, 10 %) og P-huset i Odense
+   (PARKING, 1 spidslasttime) er spidserne sjældne og uregelmæssige, så modellen ser dem dårligt komme. I
+   Kolding koster kvantilmodellen endda lidt mere end baseline (53.100 kr mod 50.000 kr), fordi den giver
+   unødige alarmer uden at finde spidserne. Det skal stå i modelkortet.
 
 ## Anbefaling til dag 2
 
