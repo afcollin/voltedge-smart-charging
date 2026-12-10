@@ -239,8 +239,41 @@ pytest --cov=app
 | `tests/test_security.py` | integration | Adskilte nøgler, rate limiting, sikkerhedsheadere, sikre fejlbeskeder |
 | `tests/test_concurrency.py` | integration | Optimistisk låsning: to instanser kan ikke bryde kapacitetsinvarianten |
 | `tests/test_adapters.py` | integration | Seed, indlæsning af ML-model, vejr-API med fallback, webhook |
+| `tests/test_postman.py` | struktur | Postman-collectionens mapper, variabler og tests på hvert kald |
 
 Lokalt kører integrationstestene mod SQLite. I pipelinen kører de mod en rigtig **PostgreSQL** (`TEST_DATABASE_URL`).
+
+### API-test med Postman
+
+`postman/VoltEdge.postman_collection.json` tester det kørende API udefra, sådan som en ladestander og driften
+bruger det. Mapperne køres i rækkefølge:
+
+| Mappe | Hvad den viser |
+|---|---|
+| 1. Health | API og database er oppe, og om prognosen kører på model eller fallback |
+| 2. Ladesteder (driften) | Registrér et testladested (30 kW, tre ladestandere på 22 kW), list og hent det |
+| 3. Session-flow | To biler beder om 22 kW: de får 15 kW hver. Den ene stopper: den anden får 22 kW (omfordeling). Til sidst stoppes den anden også |
+| 4. Prognose og spidslast | Prognose for demo-ladestedet `VE-CPH-02`, seneste prognose og eventet `LoadForecastCreated` |
+| 5. Fejl på ladestander | Fejl meldes, ladestanderen afviser sessioner (409), eventet `ChargePointFaulted`, klar igen |
+| 6. Sikkerhed | Forkert nøgle → 401, device-nøgle på et operator-endpoint → 401, ugyldigt input → 422 |
+
+Hvert kald har `pm.test` på statuskode og de centrale felter. Collectionen kan køres flere gange i træk mod
+samme database: testladestedet får et nyt id ved hver kørsel (`PM-<tidsstempel>`), og de sessioner, den
+starter, stopper den også selv. Mappe 4 kræver demodata (`SEED_DEMO_DATA=true`).
+
+**I Postman:** importér collectionen og `postman/local.postman_environment.json`, vælg environmentet
+*VoltEdge lokal* (`baseUrl`, `deviceKey`, `operatorKey` svarer til `.env.example`), start API'et, og kør
+collectionen med *Run collection*.
+
+**På kommandolinjen (Newman, kræver Node.js):**
+
+```bash
+npx newman run postman/VoltEdge.postman_collection.json -e postman/local.postman_environment.json
+```
+
+**I pipelinen** kører Newman efter smoke-testen i jobbet `build` mod Docker-stakken med CI-nøglerne. Fejler
+et kald, stopper pipelinen, før der scannes (DAST) og publiceres. Resultatet gemmes som junit-rapport i
+artifactet `postman-testresultat` på pipeline-kørslen.
 
 ## CI/CD og miljøer
 
@@ -336,6 +369,7 @@ app/             application service, API, persistering, adaptere (ML, vejr, not
 data/            datagenerator, eksterne vejrdata og demodata
 models/          trænet ML-model (load_forecast.joblib)
 tests/           unit-, integrations-, sikkerheds-, samtidigheds- og adaptertests
+postman/         Postman-collection og lokalt environment (API-test, køres med Newman i pipelinen)
 infra/           Bicep og udrulningsscript til Azure
 .github/         CI/CD, deploy pr. miljø, issue- og PR-skabeloner, Dependabot
 ```
