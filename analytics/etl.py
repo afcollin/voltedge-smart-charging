@@ -473,11 +473,11 @@ def _run_etl(input_dir: Path, external_dir: Path, warehouse_dir: Path) -> dict[s
     _, canonical_hours = _parse_utc(hourly["hour_start"])
     hour_keys = pd.DataFrame({"site_id": hourly["site_id"], "hour_start_utc": canonical_hours})
     missing_hour_key = hour_keys.astype("string").apply(lambda column: column.str.strip().eq("")).any(axis=1)
-    _add_reason(reasons, missing_hour_key, "mangler nÃ¸gle (site_id, hour_start)")
+    _add_reason(reasons, missing_hour_key, "mangler nøgle (site_id, hour_start)")
     _add_reason(
         reasons,
         hour_keys.duplicated(["site_id", "hour_start_utc"], keep=False),
-        "ikke unik nÃ¸gle (site_id, hour_start i UTC)",
+        "ikke unik nøgle (site_id, hour_start i UTC)",
     )
     _add_reason(reasons, ~hourly["site_id"].isin(valid_site_ids), "ukendt eller ugyldigt site_id")
     _check_utc(hourly, reasons, "hour_start")
@@ -507,7 +507,7 @@ def _run_etl(input_dir: Path, external_dir: Path, warehouse_dir: Path) -> dict[s
         [spotprice_lookup.get((hour, area)) for hour, area in zip(canonical_hours, price_areas, strict=True)],
         index=hourly.index,
     )
-    _add_reason(reasons, spotprice_values.isna(), "mangler spotpris for prisomrÃ¥de og UTC-time")
+    _add_reason(reasons, spotprice_values.isna(), "mangler spotpris for prisområde og UTC-time")
     valid_hourly, quarantine_hourly = _split(hourly, reasons)
     valid_hourly = _normalise_utc(valid_hourly, ["hour_start"])
     _write(valid_hourly, silver_dir / "site_hourly_load.csv")
@@ -698,7 +698,7 @@ def _run_etl(input_dir: Path, external_dir: Path, warehouse_dir: Path) -> dict[s
         )
         if input_count != output_count + quarantine_count or not rows_partitioned_once:
             raise RuntimeError(
-                "KilderÃ¦kkerne skal forekomme prÃ¦cis Ã©n gang i gold eller karantÃ¦ne. "
+                "Kilderækkerne skal forekomme præcis én gang i gold eller karantæne. "
                 f"Afstemning fejlede for {fact_name}: ind={input_count}, "
                 f"ud={output_count}, karantæne={quarantine_count}"
             )

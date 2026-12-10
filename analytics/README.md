@@ -52,4 +52,6 @@ erDiagram
 
 Rækker med fejl får en forklaring i en `quarantine_*.csv`-fil i silver. Reglerne kontrollerer blandt andet nøglernes unikhed, obligatoriske værdier, tal og ikke-negative energimængder, tidsstempler med tidszone, relationer mellem kunde/ladested/ladestander, temperatur- og spotprisdækning samt gyldige intervaller for sessioner og fejl. Unikhed for `fact_site_hour` vurderes efter normalisering til UTC, så to tidsstempler for samme time ikke kan blive to rækker.
 
+Før generatorrettelsen i #16 fandt kvalitetsreglerne 78 syntetiske sessioner, hvor sluttidspunktet lå før starttidspunktet. Generatoren blev rettet, så nye data ikke længere indeholder disse ugyldige sessioner.
+
 Før gold-filerne udskiftes, afstemmes hver faktatabel: antal rækker ind = antal rækker i gold + antal rækker i karantæne. Hvis afstemningen fejler, røres de eksisterende gold-filer ikke. Gold skrives samlet og udskiftes som ét sæt. Sortering og UTC-normalisering gør gentagne kørsler med samme kilder idempotente.
