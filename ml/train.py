@@ -1,4 +1,4 @@
-"""Træning og evaluering af belastningsmodellen (issue #2, dag 1).
+"""Træning og evaluering af belastningsmodellen (issue #2).
 
 Den beslutning, modellen understøtter (PeakRiskPolicy i app/domain/forecasting.py):
     "Skal effekten pr. bil begrænses i de kommende timer, så ladestedet ikke overskrider sin nettilslutning?"
@@ -11,7 +11,8 @@ Scriptet
      gradient boosting (HistGradientBoostingRegressor, der selv håndterer NaN i lag-features) og gradient
      boosting, der forudsiger en høj kvantil i stedet for gennemsnittet (se nedenfor),
   4. måler MAE og RMSE i kW, recall og precision for spidslasttimer og omkostningen i kroner,
-  5. skriver resultattabeller (markdown) til skærmen og gemmer figurerne i ml/figurer/.
+  5. skriver resultattabeller (markdown) til skærmen og gemmer figurerne i ml/figurer/,
+  6. gemmer kvantilmodellen i models/load_forecast.joblib, hvis man beder om det med --gem-model.
 
 Temperaturen: træningen bruger den målte temperatur, men validering og test bruger den temperatur, man kendte
 dagen før (Open-Meteos arkiv af gamle prognoser i data/external/weather_forecast_hourly.csv). I drift får
@@ -27,6 +28,7 @@ Kør fra repo-roden:
     pip install -r requirements-ml.txt
     python data/generate.py          # hvis data/synthetic/ mangler
     python -m ml.train
+    python -m ml.train --gem-model            # gemmer også modellen, som API'et indlæser (se docs/modelkort.md)
     python -m ml.train --hent-vejrprognoser   # henter de gamle prognoser fra Open-Meteo igen (kræver internet)
 """
 
@@ -38,12 +40,14 @@ import json
 import math
 import urllib.request
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import joblib
 import numpy as np
+import sklearn
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LinearRegression
@@ -60,6 +64,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "data" / "synthetic"
 FORECAST_WEATHER_FILE = ROOT / "data" / "external" / "weather_forecast_hourly.csv"
 FIGURE_DIR = ROOT / "ml" / "figurer"
+MODEL_FILE = ROOT / "models" / "load_forecast.joblib"  # her leder API'et (model_path i app/config.py)
 
 TARGET = "delivered_kw"
 VALIDATION_START = datetime(2026, 7, 1, tzinfo=UTC)  # kun til at vælge kvantil; ligger inde i træningsperioden
@@ -357,6 +362,28 @@ def temperature_sensitivity(train: pd.DataFrame, test: pd.DataFrame, quantile: f
     return "\n".join(lines)
 
 
+def save_model(model: Any, metrics: Metrics, quantile: float, version: str, path: Path = MODEL_FILE) -> None:
+    """Gemmer modellen i det format, app/ml_adapter.py indlæser (pipeline, version, features, metrics).
+
+    Det er præcis den model, der er evalueret på testdata. Den er altså ikke trænet videre på testperioden, så
+    tallene i `metrics` og modelkortet gælder for den fil, API'et bruger.
+    """
+    bundle = {
+        "pipeline": model,
+        "version": version,
+        "features": list(FEATURES),
+        "metrics": {
+            **asdict(metrics),
+            "quantile": quantile,
+            "trained_before": TEST_START.isoformat(),
+            "test_end": TEST_END.isoformat(),
+            "scikit_learn": sklearn.__version__,
+        },
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump(bundle, path, compress=3)
+
+
 # --- Rapportering ---------------------------------------------------------------------
 
 
@@ -473,7 +500,9 @@ def main() -> None:
     parser.add_argument(
         "--hent-vejrprognoser", action="store_true", help="hent gamle vejrprognoser fra Open-Meteo igen"
     )
-    if parser.parse_args().hent_vejrprognoser:
+    parser.add_argument("--gem-model", action="store_true", help="gem kvantilmodellen i models/load_forecast.joblib")
+    args = parser.parse_args()
+    if args.hent_vejrprognoser:
         print("Henter gamle vejrprognoser fra Open-Meteo …")
         fetch_forecast_weather()
 
@@ -493,6 +522,13 @@ def main() -> None:
     print(temperature_sensitivity(train, test, quantile))
     save_figures(test, predictions)
     print(f"\nFigurer gemt i {FIGURE_DIR.relative_to(ROOT)}")
+
+    if args.gem_model:
+        version = f"lf-{datetime.now(UTC):%Y-%m-%d}"
+        metrics = evaluate(test[TARGET].to_numpy(), predictions[QUANTILE], test["grid_capacity_kw"].to_numpy())
+        # Fast seed og samme træningsdata: modellen bliver identisk med den, der lige er evalueret
+        save_model(_fit(quantile_model(quantile), train), metrics, quantile, version)
+        print(f"Model {version} gemt i {MODEL_FILE.relative_to(ROOT)} ({MODEL_FILE.stat().st_size / 1e6:.1f} MB)")
 
 
 if __name__ == "__main__":
