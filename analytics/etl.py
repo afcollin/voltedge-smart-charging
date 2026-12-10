@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+import base64
+import json
+import os
 import shutil
+import ssl
+import textwrap
+import uuid
 from pathlib import Path
 from typing import Final
+from urllib.parse import urlencode
+from urllib.request import urlopen
 
 import numpy as np
 import pandas as pd
@@ -70,6 +78,17 @@ SOURCE_COLUMNS: Final = {
     ],
 }
 WEATHER_COLUMNS: Final = ["city", "hour_start", "temperature_c"]
+SPOTPRICE_COLUMNS: Final = ["hour_start", "price_area", "spot_price_dkk_mwh"]
+SPOTPRICE_API: Final = "https://api.energidataservice.dk/dataset"
+SPOTPRICE_START: Final = pd.Timestamp("2025-01-01T00:00:00Z")
+SPOTPRICE_END: Final = pd.Timestamp("2026-12-01T00:00:00Z")
+PRICE_AREAS_BY_CITY: Final = {
+    "Aarhus": "DK1",
+    "Aalborg": "DK1",
+    "Kolding": "DK1",
+    "Odense": "DK1",
+    "København": "DK2",
+}
 FACT_SOURCES: Final = {
     "fact_session": "sessions",
     "fact_site_hour": "site_hourly_load",
@@ -85,6 +104,151 @@ def _read_csv(path: Path, expected_columns: list[str]) -> pd.DataFrame:
     if missing:
         raise ValueError(f"{path.name} mangler kolonner: {', '.join(missing)}")
     return frame.loc[:, expected_columns].copy()
+
+
+def _request_records(dataset: str, start: str, end: str) -> list[dict[str, object]]:
+    query = urlencode(
+        {
+            "start": start,
+            "end": end,
+            "filter": json.dumps({"PriceArea": ["DK1", "DK2"]}),
+            "sort": "TimeUTC" if dataset == "DayAheadPrices" else "HourUTC",
+            "limit": 0,
+        }
+    )
+    with urlopen(f"{SPOTPRICE_API}/{dataset}?{query}", timeout=60, context=_ssl_context()) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    records = payload.get("records")
+    if not isinstance(records, list) or not records:
+        raise ValueError(f"Energi Data Service returnerede ingen rækker fra {dataset}")
+    return records
+
+
+def _ssl_context() -> ssl.SSLContext:
+    """Brug også Windows' betroede rødder, så virksomhedens TLS-certifikat accepteres."""
+    context = ssl.create_default_context()
+    if os.name == "nt" and hasattr(ssl, "enum_certificates"):
+        line_break = "\n"
+        certificates = []
+        for certificate, encoding, _ in ssl.enum_certificates("ROOT"):
+            if encoding == "x509_asn":
+                encoded = base64.b64encode(certificate).decode("ascii")
+                certificates.append(
+                    "-----BEGIN CERTIFICATE-----\n"
+                    + line_break.join(textwrap.wrap(encoded, 64))
+                    + "\n-----END CERTIFICATE-----"
+                )
+        if certificates:
+            context.load_verify_locations(cadata=line_break.join(certificates))
+    return context
+
+
+def _fetch_spotprices() -> pd.DataFrame:
+    """Hent historik fra de to Energinet-datasæt og saml den til UTC-timer."""
+    records: list[dict[str, object]] = []
+    # Elspotprices blev afløst 1. oktober 2025 af DayAheadPrices med 15-minutters opløsning.
+    for dataset, start, end, time_column, price_column in (
+        (
+            "Elspotprices",
+            "2025-01-01T00:00",
+            "2025-10-01T00:00",
+            "HourUTC",
+            "SpotPriceDKK",
+        ),
+        (
+            "DayAheadPrices",
+            "2025-10-01T00:00",
+            "2026-12-01T01:00",
+            "TimeUTC",
+            "DayAheadPriceDKK",
+        ),
+    ):
+        for record in _request_records(dataset, start, end):
+            if time_column not in record or "PriceArea" not in record or price_column not in record:
+                raise ValueError(f"Energi Data Service mangler prisfelter fra {dataset}")
+            records.append(
+                {
+                    "hour_start": record[time_column],
+                    "price_area": record["PriceArea"],
+                    "spot_price_dkk_mwh": record[price_column],
+                }
+            )
+    return _canonical_spotprices(pd.DataFrame(records), aggregate_quarters=True)
+
+
+def _canonical_spotprices(frame: pd.DataFrame, *, aggregate_quarters: bool = False) -> pd.DataFrame:
+    missing = sorted(set(SPOTPRICE_COLUMNS) - set(frame.columns))
+    if missing:
+        raise ValueError(f"Spotpriscache mangler kolonner: {', '.join(missing)}")
+    prices = frame.loc[:, SPOTPRICE_COLUMNS].copy()
+    timestamps = pd.to_datetime(prices["hour_start"], utc=True, errors="coerce")
+    values = pd.to_numeric(prices["spot_price_dkk_mwh"], errors="coerce")
+    areas = prices["price_area"].astype("string").str.upper().str.strip()
+    valid = timestamps.notna() & values.notna() & np.isfinite(values) & areas.isin(["DK1", "DK2"])
+    if not valid.all():
+        raise ValueError("Spotpriser indeholder ugyldige tidspunkter, prisområder eller priser")
+    prices["hour_start"] = timestamps.dt.floor("h")
+    prices["price_area"] = areas
+    prices["spot_price_dkk_mwh"] = values.astype(float)
+    prices = prices.loc[
+        prices["hour_start"].ge(SPOTPRICE_START) & prices["hour_start"].lt(SPOTPRICE_END)
+    ].copy()
+    if aggregate_quarters:
+        prices = prices.groupby(["hour_start", "price_area"], as_index=False, sort=True)[
+            "spot_price_dkk_mwh"
+        ].mean()
+    prices["hour_start"] = prices["hour_start"].dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    if prices.duplicated(["hour_start", "price_area"]).any():
+        raise ValueError("Spotpriscache har flere priser for samme UTC-time og prisområde")
+    if prices.empty:
+        raise ValueError("Spotpriscache indeholder ingen priser i den ønskede periode")
+    return prices.sort_values(["hour_start", "price_area"]).reset_index(drop=True)
+
+
+def _load_spotprices(external_dir: Path) -> pd.DataFrame:
+    cache_path = external_dir / "spotprices_dk.csv"
+    if cache_path.is_file():
+        try:
+            return _canonical_spotprices(_read_csv(cache_path, SPOTPRICE_COLUMNS))
+        except Exception as cache_error:
+            cache_problem = cache_error
+    else:
+        cache_problem = None
+    try:
+        prices = _fetch_spotprices()
+        _write(prices, cache_path, SPOTPRICE_COLUMNS)
+        return prices
+    except Exception as error:
+        if cache_problem is not None:
+            raise RuntimeError(
+                f"Spotpriser kunne ikke hentes, og cachen er ugyldig: {cache_problem}"
+            ) from error
+        raise RuntimeError(f"Spotpriser kunne ikke hentes, og cachen mangler: {error}") from error
+
+
+def _write_gold_atomically(gold_dir: Path, frames: dict[str, pd.DataFrame]) -> None:
+    """Skriv et samlet gold-sæt og gendan det gamle sæt, hvis udskiftningen fejler."""
+    gold_dir.parent.mkdir(parents=True, exist_ok=True)
+    suffix = uuid.uuid4().hex
+    staging_dir = gold_dir.parent / f".gold-staging-{suffix}"
+    backup_dir = gold_dir.parent / f".gold-backup-{suffix}"
+    staging_dir.mkdir()
+    try:
+        for name, frame in frames.items():
+            _write(frame, staging_dir / f"{name}.csv")
+        if gold_dir.exists():
+            os.replace(gold_dir, backup_dir)
+        try:
+            os.replace(staging_dir, gold_dir)
+        except OSError:
+            if backup_dir.exists():
+                os.replace(backup_dir, gold_dir)
+            raise
+        if backup_dir.exists():
+            shutil.rmtree(backup_dir)
+    finally:
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir)
 
 
 def _new_reasons(frame: pd.DataFrame) -> list[list[str]]:
@@ -185,6 +349,7 @@ def _run_etl(input_dir: Path, external_dir: Path, warehouse_dir: Path) -> dict[s
     gold_dir = warehouse_dir / "gold"
     frames = {name: _read_csv(input_dir / f"{name}.csv", columns) for name, columns in SOURCE_COLUMNS.items()}
     weather = _read_csv(external_dir / "weather_hourly.csv", WEATHER_COLUMNS)
+    spotprices = _load_spotprices(external_dir)
 
     # Bronze bevarer de indlæste CSV-filer råt, så lineage kan følges tilbage til kilden.
     for name in SOURCE_COLUMNS:
@@ -192,6 +357,8 @@ def _run_etl(input_dir: Path, external_dir: Path, warehouse_dir: Path) -> dict[s
         shutil.copyfile(input_dir / f"{name}.csv", bronze_dir / f"{name}.csv")
     bronze_dir.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(external_dir / "weather_hourly.csv", bronze_dir / "weather_hourly.csv")
+    shutil.copyfile(external_dir / "spotprices_dk.csv", bronze_dir / "spotprices_dk.csv")
+    _write(spotprices, silver_dir / "spotprices_dk.csv", SPOTPRICE_COLUMNS)
 
     # Kunder valideres først, da de er forældre for både ladesteder og kontrakter.
     customers = frames["customers"]
@@ -303,7 +470,15 @@ def _run_etl(input_dir: Path, external_dir: Path, warehouse_dir: Path) -> dict[s
     # Fact-site-hour: unik site/time, ikke-negative målinger og et match i den eksterne vejrserie.
     hourly = frames["site_hourly_load"]
     reasons = _new_reasons(hourly)
-    _check_unique(hourly, reasons, ["site_id", "hour_start"])
+    _, canonical_hours = _parse_utc(hourly["hour_start"])
+    hour_keys = pd.DataFrame({"site_id": hourly["site_id"], "hour_start_utc": canonical_hours})
+    missing_hour_key = hour_keys.astype("string").apply(lambda column: column.str.strip().eq("")).any(axis=1)
+    _add_reason(reasons, missing_hour_key, "mangler nÃ¸gle (site_id, hour_start)")
+    _add_reason(
+        reasons,
+        hour_keys.duplicated(["site_id", "hour_start_utc"], keep=False),
+        "ikke unik nÃ¸gle (site_id, hour_start i UTC)",
+    )
     _add_reason(reasons, ~hourly["site_id"].isin(valid_site_ids), "ukendt eller ugyldigt site_id")
     _check_utc(hourly, reasons, "hour_start")
     hourly_numeric: dict[str, pd.Series] = {}
@@ -318,12 +493,21 @@ def _run_etl(input_dir: Path, external_dir: Path, warehouse_dir: Path) -> dict[s
     _check_numeric(hourly, reasons, "temperature_c")
     cities = sites.set_index("site_id")["city"]
     city_values = hourly["site_id"].map(cities)
-    canonical_hours = _parse_utc(hourly["hour_start"])[1]
     weather_values = pd.Series(
         [weather_lookup.get((city, hour)) for city, hour in zip(city_values, canonical_hours, strict=True)],
         index=hourly.index,
     )
     _add_reason(reasons, weather_values.isna(), "mangler temperatur for by og UTC-time")
+    price_areas = city_values.map(PRICE_AREAS_BY_CITY)
+    spotprice_lookup = {
+        (row.hour_start, row.price_area): float(row.spot_price_dkk_mwh)
+        for row in spotprices.itertuples(index=False)
+    }
+    spotprice_values = pd.Series(
+        [spotprice_lookup.get((hour, area)) for hour, area in zip(canonical_hours, price_areas, strict=True)],
+        index=hourly.index,
+    )
+    _add_reason(reasons, spotprice_values.isna(), "mangler spotpris for prisomrÃ¥de og UTC-time")
     valid_hourly, quarantine_hourly = _split(hourly, reasons)
     valid_hourly = _normalise_utc(valid_hourly, ["hour_start"])
     _write(valid_hourly, silver_dir / "site_hourly_load.csv")
@@ -403,14 +587,6 @@ def _run_etl(input_dir: Path, external_dir: Path, warehouse_dir: Path) -> dict[s
         dim_date["day_of_week"] = date_parts.dt.day_of_week + 1
         dim_date["is_weekend"] = date_parts.dt.day_of_week >= 5
         dim_date = dim_date[["date_key", "date", "year", "quarter", "month", "day", "day_of_week", "is_weekend"]]
-    _write(dim_date, gold_dir / "dim_date.csv")
-    _write(dim_site, gold_dir / "dim_site.csv")
-    _write(
-        dim_charge_point,
-        gold_dir / "dim_charge_point.csv",
-        ["charge_point_id", "site_id", "vendor", "max_power_kw"],
-    )
-
     sites_by_id = sites.set_index("site_id")
     date_keys = dim_date.set_index("date")["date_key"] if not dim_date.empty else pd.Series(dtype="int64")
     session_gold = valid_sessions.copy()
@@ -446,17 +622,28 @@ def _run_etl(input_dir: Path, external_dir: Path, warehouse_dir: Path) -> dict[s
         hour_gold["site_id"].map(pd.to_numeric(sites_by_id["grid_capacity_kw"])).astype(float)
     )
     hour_gold["temperature_c"] = weather_values.loc[valid_hourly.index].astype(float)
+    hour_gold["spot_price_dkk_kwh"] = (
+        spotprice_values.loc[valid_hourly.index].astype(float) / 1000
+    )
+    hour_gold["hour_local"] = (
+        pd.to_datetime(hour_gold["hour_start"], utc=True)
+        .dt.tz_convert("Europe/Copenhagen")
+        .dt.strftime("%Y-%m-%dT%H:%M:%S%z")
+        .str.replace(r"([+-]\d{2})(\d{2})$", r"\1:\2", regex=True)
+    )
     hour_gold = hour_gold[
         [
             "date_key",
             "site_id",
             "hour_start",
+            "hour_local",
             "demand_kw",
             "delivered_kw",
             "grid_capacity_kw",
             "active_sessions",
             "lost_arrivals",
             "temperature_c",
+            "spot_price_dkk_kwh",
         ]
     ].sort_values(["site_id", "hour_start"])
 
@@ -479,6 +666,11 @@ def _run_etl(input_dir: Path, external_dir: Path, warehouse_dir: Path) -> dict[s
     ].sort_values(["charge_point_id", "faulted_at"])
 
     gold_frames = {
+        "dim_date": dim_date,
+        "dim_site": dim_site,
+        "dim_charge_point": dim_charge_point[
+            ["charge_point_id", "site_id", "vendor", "max_power_kw"]
+        ],
         "fact_session": session_gold,
         "fact_site_hour": hour_gold,
         "fact_fault": fault_gold,
@@ -491,17 +683,29 @@ def _run_etl(input_dir: Path, external_dir: Path, warehouse_dir: Path) -> dict[s
     summary: dict[str, int] = {}
     for fact_name, source_name in FACT_SOURCES.items():
         input_count = len(frames[source_name])
-        output_count = len(gold_frames[fact_name])
-        quarantine_count = len(quarantines[fact_name])
-        if input_count != output_count + quarantine_count:
+        gold_rows = gold_frames[fact_name].index
+        quarantine_rows = quarantines[fact_name].index
+        output_count = len(gold_rows)
+        quarantine_count = len(quarantine_rows)
+        source_indexes = set(frames[source_name].index)
+        gold_indexes = set(gold_rows)
+        quarantine_indexes = set(quarantine_rows)
+        rows_partitioned_once = (
+            not gold_rows.has_duplicates
+            and not quarantine_rows.has_duplicates
+            and gold_indexes.isdisjoint(quarantine_indexes)
+            and gold_indexes | quarantine_indexes == source_indexes
+        )
+        if input_count != output_count + quarantine_count or not rows_partitioned_once:
             raise RuntimeError(
+                "KilderÃ¦kkerne skal forekomme prÃ¦cis Ã©n gang i gold eller karantÃ¦ne. "
                 f"Afstemning fejlede for {fact_name}: ind={input_count}, "
                 f"ud={output_count}, karantæne={quarantine_count}"
             )
-        _write(gold_frames[fact_name], gold_dir / f"{fact_name}.csv")
         summary[f"{fact_name}_input"] = input_count
         summary[f"{fact_name}_output"] = output_count
         summary[f"{fact_name}_quarantine"] = quarantine_count
+    _write_gold_atomically(gold_dir, gold_frames)
     return summary
 
 
