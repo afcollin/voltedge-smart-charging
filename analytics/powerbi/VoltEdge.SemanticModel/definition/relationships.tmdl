@@ -1,0 +1,28 @@
+relationship 830a90eb-1a0f-5aa7-a58c-55ac54e0034b
+	fromColumn: fact_site_hour.date_key
+	toColumn: dim_date.date_key
+
+relationship 43238500-de69-5c19-bb12-53776c275680
+	fromColumn: fact_session.date_key
+	toColumn: dim_date.date_key
+
+relationship e19e40b9-fd03-56fb-808e-cfeb5b6aaff2
+	fromColumn: fact_fault.date_key
+	toColumn: dim_date.date_key
+
+relationship 2312f7f3-7eb7-5c63-ae00-11648d4ba5aa
+	fromColumn: fact_site_hour.site_id
+	toColumn: dim_site.site_id
+
+relationship 5a3ab2d9-3d0a-5f9c-9ec3-c149bdebc84e
+	fromColumn: fact_session.site_id
+	toColumn: dim_site.site_id
+
+relationship 812eb31d-e112-59c5-96ca-889b8e89828b
+	fromColumn: fact_fault.site_id
+	toColumn: dim_site.site_id
+
+relationship 460d39a6-9aed-593d-8bcc-346ef5819856
+	fromColumn: fact_fault.charge_point_id
+	toColumn: dim_charge_point.charge_point_id
+

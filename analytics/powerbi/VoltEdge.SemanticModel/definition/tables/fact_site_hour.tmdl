@@ -1,0 +1,205 @@
+table fact_site_hour
+	lineageTag: 71dfc933-7787-47e3-a887-c4b945908d63
+
+	measure 'Leveret energi (kWh)' = SUM ( fact_site_hour[delivered_kw] )
+		formatString: #,0
+		displayFolder: KPI 1 Udnyttelse
+		lineageTag: 4c388449-834f-4a72-9789-452ef3c4b730
+
+	measure 'Kapacitet (kWh)' = SUM ( fact_site_hour[grid_capacity_kw] )
+		formatString: #,0
+		displayFolder: KPI 1 Udnyttelse
+		lineageTag: 55a4e7e5-7ee9-4028-a6c6-639f268f03ff
+
+	measure 'Udnyttelse af nettilslutningen' = DIVIDE ( [Leveret energi (kWh)], [Kapacitet (kWh)] )
+		formatString: 0.0%
+		displayFolder: KPI 1 Udnyttelse
+		lineageTag: 0143754b-a666-401b-9882-e8dc69af7311
+
+	measure 'Højeste udnyttelse' =
+			MAXX (
+			    fact_site_hour,
+			    DIVIDE ( fact_site_hour[delivered_kw], fact_site_hour[grid_capacity_kw] )
+			)
+		formatString: 0.0%
+		displayFolder: KPI 1 Udnyttelse
+		lineageTag: 2086869d-ee48-4cd5-8751-ea4543922828
+
+	measure Spidslasttimer =
+			COUNTROWS (
+			    FILTER (
+			        fact_site_hour,
+			        fact_site_hour[delivered_kw] > 0.9 * fact_site_hour[grid_capacity_kw]
+			    )
+			) + 0
+		formatString: #,0
+		displayFolder: KPI 2 Spidslast
+		lineageTag: d18c0e73-e9bb-4760-90f0-66b36d41dbb4
+
+	measure 'Andel spidslasttimer' = DIVIDE ( [Spidslasttimer], COUNTROWS ( fact_site_hour ) )
+		formatString: 0.0%
+		displayFolder: KPI 2 Spidslast
+		lineageTag: 0a320964-6c74-43c1-b0f2-6059ceb556c3
+
+	measure 'Mistede ankomster' = SUM ( fact_site_hour[lost_arrivals] )
+		formatString: #,0
+		displayFolder: KPI 3 Mistede ankomster
+		lineageTag: 5826f662-4606-4170-a237-dd6f8250ea38
+
+	measure 'Andel mistede ankomster' = DIVIDE ( [Mistede ankomster], [Mistede ankomster] + [Ladesessioner] )
+		formatString: 0.0%
+		displayFolder: KPI 3 Mistede ankomster
+		lineageTag: d4e98541-85c4-4c7a-bc8c-c4b3526e0bb2
+
+	measure 'Energiomkostning, spot (kr.)' =
+			SUMX (
+			    fact_site_hour,
+			    fact_site_hour[delivered_kw] * fact_site_hour[spot_price_dkk_kwh]
+			)
+		formatString: #,0
+		displayFolder: KPI 6 Spotpris
+		lineageTag: 0959a120-05c6-46b5-b951-342b14475f61
+
+	measure 'Vægtet indkøbspris (kr./kWh)' = DIVIDE ( [Energiomkostning, spot (kr.)], [Leveret energi (kWh)] )
+		formatString: #,0.00
+		displayFolder: KPI 6 Spotpris
+		lineageTag: a263d420-22c3-4ba1-bf1a-3be71f37bbf3
+
+	measure 'Gennemsnitlig spotpris (kr./kWh)' = AVERAGE ( fact_site_hour[spot_price_dkk_kwh] )
+		formatString: #,0.00
+		displayFolder: KPI 6 Spotpris
+		lineageTag: fc285ba3-0a63-4941-b9f2-ededa9a71c86
+
+	measure 'Spotpris i spidslasttimer (kr./kWh)' =
+			-- Samme betingelse som i målet Spidslasttimer (den fælles definition)
+			AVERAGEX (
+			    FILTER (
+			        fact_site_hour,
+			        fact_site_hour[delivered_kw] > 0.9 * fact_site_hour[grid_capacity_kw]
+			    ),
+			    fact_site_hour[spot_price_dkk_kwh]
+			)
+		formatString: #,0.00
+		displayFolder: KPI 6 Spotpris
+		lineageTag: b7ec2aac-9c40-4643-8af3-66dc1937d10e
+
+	column date_key
+		dataType: int64
+		isHidden
+		lineageTag: c6c2e519-ec4f-4bec-9b4a-44c61ee0c434
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column site_id
+		dataType: string
+		isHidden
+		lineageTag: b0829147-4057-4c56-b02c-0b06d79fcedf
+		summarizeBy: none
+		sourceColumn: site_id
+
+	column hour_start
+		dataType: dateTime
+		lineageTag: d5fac45d-f8e1-43be-b5d6-65f92efa5b7e
+		summarizeBy: none
+		sourceColumn: hour_start
+
+	column hour_local
+		dataType: dateTime
+		lineageTag: 3976a104-63f5-4aad-9315-ab04ef77c034
+		summarizeBy: none
+		sourceColumn: hour_local
+
+	column demand_kw
+		dataType: double
+		lineageTag: d8c42fb5-12bc-4e06-bc35-79273dadb67a
+		summarizeBy: none
+		sourceColumn: demand_kw
+
+	column delivered_kw
+		dataType: double
+		lineageTag: 3f1e3531-6604-47c5-9a3e-2d6013ac36b2
+		summarizeBy: none
+		sourceColumn: delivered_kw
+
+	column grid_capacity_kw
+		dataType: double
+		lineageTag: 3a12ba42-4fd1-434e-b03e-addcb01188e1
+		summarizeBy: none
+		sourceColumn: grid_capacity_kw
+
+	column active_sessions
+		dataType: int64
+		lineageTag: 16eb18e3-5260-4afe-b80b-743c2faf5f63
+		summarizeBy: none
+		sourceColumn: active_sessions
+
+	column lost_arrivals
+		dataType: int64
+		lineageTag: 590906a6-7a6a-485d-804d-3a450607e482
+		summarizeBy: none
+		sourceColumn: lost_arrivals
+
+	column temperature_c
+		dataType: double
+		lineageTag: 2a9f2c75-1953-407b-af26-eb46ffa59966
+		summarizeBy: none
+		sourceColumn: temperature_c
+
+	column spot_price_dkk_kwh
+		dataType: double
+		lineageTag: 1d78c615-b984-42ac-a201-f3b57640be0e
+		summarizeBy: none
+		sourceColumn: spot_price_dkk_kwh
+
+	column time_lokal
+		dataType: int64
+		lineageTag: 4487d8e0-eef8-4bdf-aba3-555b94e51f18
+		summarizeBy: none
+		sourceColumn: time_lokal
+
+	column ugedag_nr
+		dataType: int64
+		isHidden
+		lineageTag: 76e4ef8f-84da-40d9-99c7-9183df8a0fd9
+		summarizeBy: none
+		sourceColumn: ugedag_nr
+
+	column ugedag
+		dataType: string
+		lineageTag: 39ab7fa3-e083-4dc3-8c4f-0fca2d3adca3
+		summarizeBy: none
+		sourceColumn: ugedag
+		sortByColumn: ugedag_nr
+
+	column temperatur_interval
+		dataType: string
+		lineageTag: 216d7949-8f63-4aa9-9508-1e5d1c3fa703
+		summarizeBy: none
+		sourceColumn: temperatur_interval
+		sortByColumn: temperatur_interval_nr
+
+	column temperatur_interval_nr
+		dataType: int64
+		isHidden
+		lineageTag: be5cd128-d58d-48c0-9df8-188cee74fa98
+		summarizeBy: none
+		sourceColumn: temperatur_interval_nr
+
+	partition fact_site_hour = m
+		mode: import
+		source =
+				let
+				    Kilde = Csv.Document(File.Contents(WarehouseFolder & "\fact_site_hour.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Overskrifter = Table.PromoteHeaders(Kilde, [PromoteAllScalars = true]),
+				    Tider = Table.TransformColumns(Overskrifter, {{"hour_start", each DateTimeZone.RemoveZone(DateTimeZone.FromText(_)), type datetime}, {"hour_local", each DateTimeZone.RemoveZone(DateTimeZone.FromText(_)), type datetime}}),
+				    Typer = Table.TransformColumnTypes(Tider, {{"date_key", Int64.Type}, {"site_id", type text}, {"demand_kw", type number}, {"delivered_kw", type number}, {"grid_capacity_kw", type number}, {"active_sessions", Int64.Type}, {"lost_arrivals", Int64.Type}, {"temperature_c", type number}, {"spot_price_dkk_kwh", type number}}, "en-US"),
+				    Kolonne1 = Table.AddColumn(Typer, "time_lokal", each Time.Hour([hour_local]), Int64.Type),
+				    Kolonne2 = Table.AddColumn(Kolonne1, "ugedag_nr", each Date.DayOfWeek([hour_local], Day.Monday) + 1, Int64.Type),
+				    Kolonne3 = Table.AddColumn(Kolonne2, "ugedag", each {"Man", "Tir", "Ons", "Tor", "Fre", "Lør", "Søn"}{Date.DayOfWeek([hour_local], Day.Monday)}, type text),
+				    Kolonne4 = Table.AddColumn(Kolonne3, "temperatur_interval", each if [temperature_c] < 0 then "Under 0 °C" else if [temperature_c] < 5 then "0-5 °C" else if [temperature_c] < 10 then "5-10 °C" else if [temperature_c] < 15 then "10-15 °C" else if [temperature_c] < 20 then "15-20 °C" else "20 °C og derover", type text),
+				    Kolonne5 = Table.AddColumn(Kolonne4, "temperatur_interval_nr", each if [temperature_c] < 0 then 1 else if [temperature_c] < 5 then 2 else if [temperature_c] < 10 then 3 else if [temperature_c] < 15 then 4 else if [temperature_c] < 20 then 5 else 6, Int64.Type)
+				in
+				    Kolonne5
+
+	annotation PBI_ResultType = Table
+
