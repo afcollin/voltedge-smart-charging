@@ -240,6 +240,7 @@ pytest --cov=app
 | `tests/test_concurrency.py` | integration | Optimistisk låsning: to instanser kan ikke bryde kapacitetsinvarianten |
 | `tests/test_adapters.py` | integration | Seed, indlæsning af ML-model, vejr-API med fallback, webhook |
 | `tests/test_postman.py` | struktur | Postman-collectionens mapper, variabler og tests på hvert kald |
+| `tests/test_simulator.py` | integration | Simulatorens scenarie mod API'et: omfordeling, `SiteAtCapacity` for bil 8, genbrug og oprydning |
 
 Lokalt kører integrationstestene mod SQLite. I pipelinen kører de mod en rigtig **PostgreSQL** (`TEST_DATABASE_URL`).
 
@@ -274,6 +275,40 @@ npx newman run postman/VoltEdge.postman_collection.json -e postman/local.postman
 **I pipelinen** kører Newman efter smoke-testen i jobbet `build` mod Docker-stakken med CI-nøglerne. Fejler
 et kald, stopper pipelinen, før der scannes (DAST) og publiceres. Resultatet gemmes som junit-rapport i
 artifactet `postman-testresultat` på pipeline-kørslen.
+
+### Simulator: en aften med spidslast
+
+`simulator/simulate.py` spiller ladestandere, så smart charging kan ses i praksis (fx i videoen). Den bruger kun
+Pythons standardbibliotek. Scenariet `evening-peak` opretter sit eget lille ladested `VE-SIM-01` (11 kW
+nettilslutning, ti ladestandere på 11 kW) med operator-nøglen. Findes det allerede (409 `SiteAlreadyExists`),
+genbruges det. Demo-ladestederne kan ikke fyldes: hver bil skal have mindst 1,4 kW, så 80 kW rækker til 57 biler.
+
+Bilerne ankommer én ad gangen og beder om 11 kW. Ladestanderne sender målinger, og tildelingen udskrives efter
+hver bil. Scenariet kræver mindst otte ledige ladestandere og stopper med en fejl, hvis der er færre:
+
+| Bil | Tildelt pr. bil | Hvorfor |
+|---|---|---|
+| 1 | 11,0 kW | Hele nettilslutningen er ledig |
+| 2 | 5,5 kW | 11 kW deles ligeligt (omfordeling) |
+| 7 | 1,5 kW | 11 / 7 = 1,57 kW, rundet ned til 0,1 kW, så summen aldrig overstiger 11 kW |
+| 8 | afvist (409 `SiteAtCapacity`) | 11 / 8 = 1,375 kW er under minimum 1,4 kW |
+
+Til sidst kører bilerne igen, og effekten fordeles på de tilbageværende. Simulatoren rører kun sine egne
+ladesessioner: deres id begynder med `SIM-`. Den stopper dem, den har startet, også hvis kørslen stopper halvvejs,
+og ved starten stopper den `SIM-`-ladesessioner fra en tidligere kørsel, der blev afbrudt. Ladesessioner, den ikke
+selv har startet, lader den være, så den kan køres igen og igen.
+
+**Kør kun simulatoren mod lokal eller staging, aldrig mod production.** Testladestedet og dets ladesessioner
+bliver liggende i databasen for altid, fordi API'et ikke har noget endpoint til at slette dem.
+
+```bash
+python simulator/simulate.py --url http://localhost:8000 \
+    --device-key local-device-key --operator-key local-operator-key
+```
+
+Nøglerne kan også komme fra `DEVICE_API_KEY` og `OPERATOR_API_KEY` i miljøet, så de ikke står i
+kommandolinjens historik. `--site` vælger et andet ladested, og `--scenario` vælger scenariet (i dag kun
+`evening-peak`).
 
 ## CI/CD og miljøer
 
@@ -370,6 +405,7 @@ data/            datagenerator, eksterne vejrdata og demodata
 models/          trænet ML-model (load_forecast.joblib)
 tests/           unit-, integrations-, sikkerheds-, samtidigheds- og adaptertests
 postman/         Postman-collection og lokalt environment (API-test, køres med Newman i pipelinen)
+simulator/       simulerer ladestandere på et ladested (scenariet evening-peak)
 analytics/       datawarehouse (ETL til gold-tabeller) og Power BI-dashboardet i analytics/powerbi
 infra/           Bicep og udrulningsscript til Azure
 .github/         CI/CD, deploy pr. miljø, issue- og PR-skabeloner, Dependabot
