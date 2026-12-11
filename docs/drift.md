@@ -137,8 +137,9 @@ Er man i tvivl, vælges den højeste grad. Graden kan sænkes senere.
 | 4 | Eksterne: Azure-support, ladestanderens leverandør eller kundens servicepartner | Fejlen ligger uden for VoltEdges kode, fx i PostgreSQL-tjenesten eller i en ladestanders firmware |
 | 5 | Sikkerhed og product owner, som underretter myndigheden (Energistyrelsen) | Hændelsen kan være **væsentlig** efter NIS2, fx en SEV1, der rammer mange ladesteder, eller et brud på sikkerheden. Fristerne løber fra, VoltEdge får kendskab til hændelsen |
 
-**Underretning efter NIS2.** VoltEdge er som operatør af ladestationer omfattet af NIS2 (se `docs/governance.md`,
-afsnit 5). Ved en væsentlig hændelse gælder fristerne i artikel 23:
+**Underretning efter NIS2.** Vi lægger til grund, at VoltEdge som operatør af ladestationer er omfattet af NIS2.
+Det afhænger også af virksomhedens størrelse, som casen ikke oplyser (se `docs/governance.md`, afsnit 5). Ved en
+væsentlig hændelse gælder fristerne i artikel 23:
 
 1. **Tidlig varsling inden for 24 timer**: hvad er sket, og kan det skyldes et angreb?
 2. **Hændelsesunderretning inden for 72 timer**: første vurdering af alvor, påvirkning og årsag.
