@@ -404,6 +404,7 @@ models/          trænet ML-model (load_forecast.joblib)
 tests/           unit-, integrations-, sikkerheds-, samtidigheds- og adaptertests
 postman/         Postman-collection og lokalt environment (API-test, køres med Newman i pipelinen)
 simulator/       simulerer ladestandere på et ladested (scenariet evening-peak)
+analytics/       datawarehouse (ETL til gold-tabeller) og Power BI-dashboardet i analytics/powerbi
 infra/           Bicep og udrulningsscript til Azure
 .github/         CI/CD, deploy pr. miljø, issue- og PR-skabeloner, Dependabot
 ```

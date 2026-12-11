@@ -1,0 +1,226 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.13.0/schema.json",
+  "name": "df7230dbbdbdf38df38c",
+  "position": {
+    "x": 40,
+    "y": 660,
+    "z": 9000,
+    "height": 390,
+    "width": 1840,
+    "tabOrder": 9000
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "drillFilterOtherVisuals": true,
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dim_site"
+                    }
+                  },
+                  "Property": "site_name"
+                }
+              },
+              "queryRef": "dim_site.site_name",
+              "nativeQueryRef": "site_name",
+              "displayName": "Ladested"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dim_site"
+                    }
+                  },
+                  "Property": "site_type"
+                }
+              },
+              "queryRef": "dim_site.site_type",
+              "nativeQueryRef": "site_type",
+              "displayName": "Type"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_site_hour"
+                    }
+                  },
+                  "Property": "Udnyttelse af nettilslutningen"
+                }
+              },
+              "queryRef": "fact_site_hour.Udnyttelse af nettilslutningen",
+              "nativeQueryRef": "Udnyttelse af nettilslutningen",
+              "displayName": "Udnyttelse"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_site_hour"
+                    }
+                  },
+                  "Property": "Højeste udnyttelse"
+                }
+              },
+              "queryRef": "fact_site_hour.Højeste udnyttelse",
+              "nativeQueryRef": "Højeste udnyttelse",
+              "displayName": "Højeste udnyttelse"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_site_hour"
+                    }
+                  },
+                  "Property": "Spidslasttimer"
+                }
+              },
+              "queryRef": "fact_site_hour.Spidslasttimer",
+              "nativeQueryRef": "Spidslasttimer",
+              "displayName": "Spidslasttimer"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_site_hour"
+                    }
+                  },
+                  "Property": "Andel mistede ankomster"
+                }
+              },
+              "queryRef": "fact_site_hour.Andel mistede ankomster",
+              "nativeQueryRef": "Andel mistede ankomster",
+              "displayName": "Mistede ankomster"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_fault"
+                    }
+                  },
+                  "Property": "Oppetid"
+                }
+              },
+              "queryRef": "fact_fault.Oppetid",
+              "nativeQueryRef": "Oppetid",
+              "displayName": "Oppetid"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "dim_site"
+                    }
+                  },
+                  "Property": "SLA-mål"
+                }
+              },
+              "queryRef": "dim_site.SLA-mål",
+              "nativeQueryRef": "SLA-mål",
+              "displayName": "SLA-mål"
+            }
+          ]
+        }
+      }
+    },
+    "objects": {
+      "columnHeaders": [
+        {
+          "properties": {
+            "fontSize": {
+              "expr": {
+                "Literal": {
+                  "Value": "12D"
+                }
+              }
+            },
+            "bold": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "values": [
+        {
+          "properties": {
+            "fontSize": {
+              "expr": {
+                "Literal": {
+                  "Value": "12D"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Ladesteder: kapacitet, mistede ankomster og SLA. Mange spidslasttimer peger på større nettilslutning, mange mistede ankomster på flere ladestandere'"
+                }
+              }
+            },
+            "fontSize": {
+              "expr": {
+                "Literal": {
+                  "Value": "14D"
+                }
+              }
+            },
+            "bold": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "fontColor": {
+              "solid": {
+                "color": {
+                  "expr": {
+                    "Literal": {
+                      "Value": "'#0B2534'"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

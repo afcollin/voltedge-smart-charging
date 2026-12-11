@@ -21,3 +21,7 @@ opgave/
 .idea/
 Thumbs.db
 .DS_Store
+
+# Power BI Project: lokale indstillinger og datacache genereres af Power BI Desktop
+**/.pbi/localSettings.json
+**/.pbi/cache.abf
