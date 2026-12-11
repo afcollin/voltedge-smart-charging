@@ -24,7 +24,7 @@ udviklingsteamets ansvar, og drift/NOC godkender overdragelsen.
 | Infrastruktur som kode, hemmeligheder i Key Vault | `infra/main.bicep`, `infra/modules/environment.bicep` | På plads |
 | Health check, som Container Apps bruger til liveness og readiness | `GET /health` | På plads |
 | Alarmer i Azure Monitor: serverfejl og genstarter | `alert-voltedge-prod-serverfejl`, `alert-voltedge-prod-genstarter` | På plads |
-| E-mail fra alarmerne til driften | action group `ag-voltedge-drift` (kræver `alertEmail` ved udrulning) | Skal sættes |
+| E-mail fra alarmerne til driften | action group `ag-voltedge-drift` (parameteren `alertEmail`) | **Skal ændres**: `infra/deploy.ps1` sætter `alertEmail` til den, der udruller. Den skal pege på driftens postkasse |
 | Varsler om hændelser til driftens Teams-kanal | `NOTIFY_WEBHOOK_URL` på Container App'en | **Mangler**: sættes ikke i Bicep i dag, så varslerne kun står i loggen |
 | Strukturerede logs i Log Analytics | `log-voltedge-…`, tabellen `ContainerAppConsoleLogs_CL` | På plads |
 | Runbooks og incident-proces | dette dokument | På plads |
@@ -48,6 +48,7 @@ udviklingsteamets ansvar, og drift/NOC godkender overdragelsen.
 | `GridCapacityExceeded`: find ladestanderen og få den begrænset | C | A/R | I | – | R |
 | Servicebesøg på en ladestander i fejl (`ChargePointFaulted`) | – | A | – | – | R |
 | Kommunikation til kunden under en incident | C | R | A | – | I |
+| Underretning af myndigheden ved en væsentlig hændelse (NIS2, afsnit 3.5) | C | C | A | R | – |
 | Prognose i fallback: ny eller rettet ML-model | A/R | I | C | – | – |
 | Mistænkelig adgang (mange 401/429) og rotation af API-nøgler | R | C | I | A | – |
 | Post incident review og opfølgende tiltag | R | R | A | C | I |
@@ -62,11 +63,15 @@ til ladestanderne og er derfor R på det fysiske arbejde, mens VoltEdges drift h
 
 | Niveau | Hvad er en incident? | Hvem reagerer først? |
 |---|---|---|
-| **Ladestedet** (det, produktet styrer) | En hændelse i domænet, der kræver handling: `GridCapacityExceeded`, `ChargePointFaulted`, `PeakRiskDetected` | Drift/NOC |
+| **Ladestedet** (det, produktet styrer) | En hændelse i domænet, der kræver handling: `GridCapacityExceeded`, `ChargePointFaulted` | Drift/NOC |
 | **Platformen** (det, produktet kører på) | API'et, databasen eller ML-modellen svigter, så effektstyringen ikke virker eller virker dårligere | Drift/NOC, der eskalerer til udviklingsteamets vagt |
 
 En incident på platformen er den alvorligste: kan ladestanderne ikke nå API'et, kan der hverken startes
-sessioner eller fordeles effekt.
+ladesessioner eller fordeles effekt.
+
+`PeakRiskDetected` er ikke en incident, men et varsel til information: prognosen forventer spidslast, og
+spidslastplanen er allerede anvendt automatisk, så effekten pr. bil begrænses i de kommende timer. Driften skal
+ikke gøre noget, men kan informere kunden, hvis der er mange spidslasttimer på samme ladested.
 
 ### 3.2 Detektering
 
@@ -74,17 +79,24 @@ Målet er at opdage fejl, før kunden gør (lav MTTD).
 
 | Kilde | Hvad den fanger | Hvor |
 |---|---|---|
-| Azure Monitor `alert-voltedge-prod-serverfejl` | Mindst ét 5xx-svar inden for 5 minutter (severity 1) | Production, e-mail via `ag-voltedge-drift` |
-| Azure Monitor `alert-voltedge-prod-genstarter` | Mere end 2 genstarter inden for 15 minutter (severity 2) | Production, e-mail via `ag-voltedge-drift` |
+| Azure Monitor `alert-voltedge-prod-serverfejl` | Mindst ét 5xx-svar inden for 5 minutter (Azure-severity 1, ikke det samme som SEV1) | Production, e-mail via `ag-voltedge-drift` |
+| Azure Monitor `alert-voltedge-prod-genstarter` | Mere end 2 genstarter inden for 15 minutter (Azure-severity 2) | Production, e-mail via `ag-voltedge-drift` |
 | Health probes på `/health` | API eller database svarer ikke. Container Apps tager instansen ud af drift og genstarter den | Staging og production |
-| Varsler fra `app/notifier.py` | `GridCapacityExceeded`, `ChargePointFaulted` og `PeakRiskDetected`, så snart de er gemt | Loggen altid, Teams-kanalen når `NOTIFY_WEBHOOK_URL` er sat |
-| Log Analytics (KQL) | Alle kald med statuskode og `request_id`, domain events, prognoser i fallback, afviste nøgler | Arbejdsområdet `log-voltedge-…` |
+| Varsler fra `app/notifier.py` | `GridCapacityExceeded`, `ChargePointFaulted` og `PeakRiskDetected` (til information), så snart de er gemt | Loggen altid, Teams-kanalen når `NOTIFY_WEBHOOK_URL` er sat |
+| Log Analytics (KQL) | Kald med statuskode og `request_id` (`HTTP-request`), uventede fejl (`Uventet fejl`), domain events, prognoser i fallback, afviste nøgler | Arbejdsområdet `log-voltedge-…` |
 | `GET /api/v1/events` | Hændelsesloggen for et ladested (`X-Operator-Key`) | API'et |
 
 Appen skriver én JSON-linje pr. hændelse på stdout (`app/logging_setup.py`). Container Apps sender linjen til
 Log Analytics, hvor den står i kolonnen `Log_s` i tabellen `ContainerAppConsoleLogs_CL`. Platformens egne
 hændelser (genstarter, probes, nye revisioner) står i `ContainerAppSystemLogs_CL`. Container App'en hedder
 `ca-voltedge-prod` i production og `ca-voltedge-staging` i staging.
+
+To ting er vigtige, når loggen søges igennem (`audit_log` og `handle_unexpected_error` i `app/main.py`):
+
+- Vellykkede kald til `/health` og `/metrics` logges ikke, så de ikke drukner de rigtige kald. Fejlende
+  health checks (503) logges.
+- En uventet fejl (500) skrives **ikke** som en `HTTP-request`-linje, men kun som `Uventet fejl` på niveau ERROR med
+  `path` og `request_id` og uden `status_code`. En søgning efter 5xx skal derfor have begge med (runbook 3, trin 2).
 
 ### 3.3 Alvorsgrad
 
@@ -113,7 +125,7 @@ Er man i tvivl, vælges den højeste grad. Graden kan sænkes senere.
 |---|---|---|
 | Incident manager | Leder forløbet, træffer beslutninger, eskalerer | Vagthavende i drift/NOC |
 | Tech lead | Finder årsagen og retter fejlen | Udvikleren på vagt fra udviklingsteamet |
-| Kommunikationsansvarlig | Informerer kunder og ledelse | Drift/NOC (SEV3) eller product owner (SEV1-2) |
+| Kommunikationsansvarlig | Informerer kunder og ledelse | Drift/NOC. Ved SEV1-2 godkender product owner beskederne (RACI: drift/NOC er R, product owner A) |
 
 ### 3.5 Eskalering
 
@@ -123,6 +135,16 @@ Er man i tvivl, vælges den højeste grad. Graden kan sænkes senere.
 | 2 | Udviklingsteamets vagt (tech lead) | Platformen svigter (5xx, `/health`, fallback), eller runbooken løser ikke problemet inden for 30 minutter |
 | 3 | Product owner | SEV1, eller når kunder skal informeres om en SEV2 |
 | 4 | Eksterne: Azure-support, ladestanderens leverandør eller kundens servicepartner | Fejlen ligger uden for VoltEdges kode, fx i PostgreSQL-tjenesten eller i en ladestanders firmware |
+| 5 | Sikkerhed og product owner, som underretter myndigheden (Energistyrelsen) | Hændelsen kan være **væsentlig** efter NIS2, fx en SEV1, der rammer mange ladesteder, eller et brud på sikkerheden. Fristerne løber fra, VoltEdge får kendskab til hændelsen |
+
+**Underretning efter NIS2.** VoltEdge er som operatør af ladestationer omfattet af NIS2 (se `docs/governance.md`,
+afsnit 5). Ved en væsentlig hændelse gælder fristerne i artikel 23:
+
+1. **Tidlig varsling inden for 24 timer**: hvad er sket, og kan det skyldes et angreb?
+2. **Hændelsesunderretning inden for 72 timer**: første vurdering af alvor, påvirkning og årsag.
+3. **Endelig rapport senest en måned efter**: rodårsag og tiltag. Post incident review'et (afsnit 3.7) er grundlaget.
+
+Vurderingen af, om hændelsen er væsentlig, og hvert tidspunkt for underretningen noteres i incident-issuet.
 
 ### 3.6 Kommunikation
 
@@ -145,19 +167,31 @@ Er man i tvivl, vælges den højeste grad. Graden kan sænkes senere.
 
 KPI'erne bruger **samme definition af nedetid** som `docs/kpi.md`: nedetid er tiden fra en fejl begynder, til
 servicen er genoprettet. For en ladestander er det fra `ChargePointFaulted` til `ChargePointRecovered` (feltet
-`downtime_minutes`). For platformen måles nedetiden for sig, som `docs/kpi.md` foreskriver: fra det første svigt
-(første 5xx-svar eller fejlende `/health`), til `/health` svarer 200 igen. Begge regnes i minutter, døgnet rundt,
-uden undtagelse for planlagt vedligehold.
+`downtime_minutes`). For platformen siger `docs/kpi.md` kun, at nedetiden måles i driften og
+rapporteres for sig. Start og slut er derfor **vores egen definition**: nedetiden begynder ved det første 5xx-svar
+eller den første fejlende `/health`, og den slutter ved det sidste, når der er gået 15 minutter uden nye, og
+`/health` svarer 200 (samme kriterium som runbook 3, trin 6). De 15 minutters bekræftelse tælles ikke med. Begge
+regnes i minutter, døgnet rundt, uden undtagelse for planlagt vedligehold.
 
 | KPI | Definition | Ladestander | Platform |
 |---|---|---|---|
-| **MTTD** (mean time to detect) | Gennemsnitlig tid fra fejlen begynder, til den er opdaget | Ca. 0: ladestanderen melder selv fejlen, og `ChargePointFaulted` opstår med det samme | Alarmtidspunkt minus starttidspunkt (fra PIR) |
+| **MTTD** (mean time to detect) | Gennemsnitlig tid fra fejlen begynder, til den er opdaget | 0 pr. definition: nedetiden regnes fra ladestanderens egen fejlmelding (`ChargePointFaulted`) | Alarmtidspunkt minus starttidspunkt (fra PIR) |
 | **MTTA** (mean time to acknowledge) | Gennemsnitlig tid fra detektering, til nogen har taget ansvaret | Fra varslet, til incident-issuet er kvitteret | Fra alarmen, til incident-issuet er kvitteret |
 | **MTTR** (mean time to recovery) | Gennemsnitlig nedetid pr. fejl: fra fejlen begynder, til servicen er genoprettet | Gennemsnit af `downtime_minutes` | Gennemsnit af platformens nedetid pr. incident |
 | **MTBF** (mean time between failures) | Driftstid divideret med antal fejl i perioden. Højere er bedre | (Ladestander-minutter − nedetid) / antal fejl | (Minutter i perioden − nedetid) / antal incidents |
 
-Med samme definition hænger tallene sammen med oppetiden i `docs/kpi.md` (KPI 4): oppetid ≈
-MTBF / (MTBF + MTTR). Ladestedets oppetid kan altså forbedres på to måder: færre fejl (højere MTBF) eller hurtigere
+To begrænsninger skal stå åbent:
+
+- **MTTD for en ladestander** måler ikke, hvor hurtigt vi opdager fejl, for nedetiden begynder, når ladestanderen
+  selv melder fejl. En ladestander, der går offline uden at melde fejl, opdages slet ikke af løsningen i dag. Det
+  kræver et tiltag, fx en alarm, når en ladestander med en aktiv ladesession holder op med at sende målinger.
+- **MTTA** kan kun regnes ud fra det, vagten skriver i incident-issuet, for løsningen registrerer ikke
+  kvitteringen selv. *Kvitteret* betyder, at incident-issuet har fået en ansvarlig (assignee). GitHub gemmer
+  tidspunktet i issuets historik.
+
+Med samme definition hænger tallene sammen med oppetiden i `docs/kpi.md` (KPI 4): oppetid =
+MTBF / (MTBF + MTTR). Det er en eksakt lighed: med nedetiden D, de mulige minutter T og n fejl er
+MTBF / (MTBF + MTTR) = ((T − D) / n) / (T / n) = 1 − D / T. Ladestedets oppetid kan altså forbedres på to måder: færre fejl (højere MTBF) eller hurtigere
 reparation (lavere MTTR). Målet for oppetiden er kontraktens SLA (97,5 % eller 99,0 % pr. kvartal).
 
 For platformen foreslår vi et SLO på 99,5 % tilgængelighed pr. måned *(forslag)*. Det giver et error budget på
@@ -185,16 +219,18 @@ ladestedet ude.
 
 **Alvorsgrad:** SEV2. SEV1, hvis det varer over 15 minutter eller rammer flere ladesteder.
 
-1. **Bekræft og find ladestanderen.** `capacity_exceeded` er `true`, og den ladestander, der bruger for meget, har
-   `measured_kw` større end `allocated_kw`:
+1. **Bekræft og find ladestanderen.** `capacity_exceeded` er `true`. Målt og tildelt effekt står på
+   ladesessionerne i `active_sessions`, ikke på ladestanderne: den ladesession, der bruger for meget, har
+   `measured_kw` større end `allocated_kw`, og dens `charge_point_id` er ladestanderen:
    ```bash
    curl -s "$API/api/v1/sites/<site_id>" -H "X-Operator-Key: $KEY"
    ```
-2. **Se hændelsen** med målt effekt og kapacitet:
+2. **Se hændelsen** med målt effekt og kapacitet. `charge_point_id` i eventet er den ladestander, hvis måling
+   fik summen over grænsen. Det er ikke nødvendigvis den, der bruger for meget, så brug trin 1 til at finde den:
    ```bash
    curl -s "$API/api/v1/events?site_id=<site_id>&event_type=GridCapacityExceeded&limit=5" -H "X-Operator-Key: $KEY"
    ```
-3. **Se, om det er sket før** (samme ladested eller ladestander):
+3. **Se, om det er sket før** på samme ladested (`maalt_paa` er ladestanderen, hvis måling udløste eventet):
    ```kql
    ContainerAppConsoleLogs_CL
    | where TimeGenerated > ago(7d)
@@ -204,15 +240,17 @@ ladestedet ude.
    | extend msg = tostring(log.msg)
    | project TimeGenerated,
              site_id = tostring(log.site_id),
-             charge_point_id = extract(@"/([A-Z0-9-]+):", 1, msg),
+             maalt_paa = extract(@"/([A-Z0-9-]+):", 1, msg),
              measured_total_kw = todouble(extract(@"measured_total_kw=([0-9.]+)", 1, msg)),
              grid_capacity_kw = todouble(extract(@"grid_capacity_kw=([0-9.]+)", 1, msg))
    | order by TimeGenerated desc
    ```
 4. **Afhjælp.** Kontakt ladestedets ejer eller servicepartner, så ladestanderen begrænses eller slukkes lokalt.
    Gentager det sig for samme leverandør, informeres product owner (leverandørvariation, casen A4.1).
-5. **Bekræft, at det er løst.** Når den samlede målte effekt igen er under kapaciteten, sætter ladestedet
-   `capacity_exceeded` tilbage til `false` (trin 1). Der kommer ikke et særskilt event for det.
+5. **Bekræft, at det er løst.** Få servicepartneren til at bekræfte, at ladestanderen er begrænset eller slukket,
+   og se i trin 1, at de nye målinger tilsammen er under kapaciteten. `capacity_exceeded` skifter først til
+   `false` ved næste måling, og der kommer ikke et særskilt event for det. Slukkes ladestanderen, kommer der ingen
+   ny måling, og flaget bliver stående på `true`, selv om problemet er løst.
 
 ### Runbook 2: Prognose i fallback
 
@@ -228,7 +266,9 @@ stadig, og `PeakRiskPolicy` beslutter stadig spidslastplanen, men på et dårlig
 **Alvorsgrad:** SEV3. Indtil ML-modellen fra issue #2 er udrullet, er fallback den forventede tilstand og ikke
 en incident.
 
-1. **Bekræft.** `/health` viser `"model": "fallback"` i stedet for `"model": "model:<version>"`:
+1. **Tjek health.** Ved `ingen model indlæst` viser `/health` `"model": "fallback"` i stedet for
+   `"model": "model:<version>"`. Ved `modelfejl` er modellen indlæst, så `/health` viser stadig `model:<version>`.
+   Kun trin 2 viser begge årsager:
    ```bash
    curl -s "$API/health"
    ```
@@ -253,10 +293,13 @@ en incident.
    | order by TimeGenerated desc
    ```
    *Ingen ML-model fundet* betyder, at `models/load_forecast.joblib` ikke kom med i imaget. *Kunne ikke indlæse
-   ML-modellen* betyder, at filen findes, men ikke passer til koden.
-4. **Ved `modelfejl`:** modellen og koden er ude af trit. Det skyldes typisk, at kontrakten `FEATURES` i
-   `app/domain/forecasting.py` eller modelfilens format i `app/ml_adapter.py` er ændret uden ny træning.
-   Eskalér til udviklingsteamet.
+   ML-modellen* betyder, at filen findes, men ikke passer til koden. Det skyldes typisk, at kontrakten `FEATURES` i
+   `app/domain/forecasting.py` eller modelfilens format i `app/ml_adapter.py` er ændret uden ny træning:
+   `load_model()` sammenligner modellens features med `FEATURES` ved opstart og afviser modellen, hvis de er
+   forskellige. Eskalér til udviklingsteamet.
+4. **Ved `modelfejl`:** modellen er indlæst, men fejlede, da den skulle lave netop denne prognose, fx på grund af
+   uventede inputværdier eller en fejl i modellens bibliotek. Exception-typen står i `fallback_reason` (trin 2).
+   Sker det for alle prognoser, eskaleres til udviklingsteamet.
 5. **Afhjælp.** Rul tilbage til det seneste image, hvor `/health` viste en model, eller udrul en rettet model
    gennem pipelinen. Rollback:
    ```bash
@@ -288,9 +331,12 @@ detaljerne står i loggen. Svarer `/health` 503, kan API'et ikke nå databasen.
    | where TimeGenerated > ago(1h)
    | where ContainerAppName_s == "ca-voltedge-prod"
    | extend log = parse_json(Log_s)
-   | where tostring(log.msg) == "HTTP-request" and toint(log.status_code) >= 500
+   | where (tostring(log.msg) == "HTTP-request" and toint(log.status_code) >= 500)
+        or tostring(log.msg) == "Uventet fejl"
+   // en uventet fejl logges kun som "Uventet fejl" uden statuskode, men klienten fik 500
+   | extend status_code = iff(tostring(log.msg) == "Uventet fejl", 500, toint(log.status_code))
    | summarize fejl = count(), foerste = min(TimeGenerated), seneste = max(TimeGenerated)
-       by path = tostring(log.path), status_code = toint(log.status_code)
+       by path = tostring(log.path), status_code
    | order by fejl desc
    ```
 3. **Find selve fejlen** (exception), evt. for det `request_id`, en kunde har oplyst:

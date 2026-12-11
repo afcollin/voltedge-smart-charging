@@ -19,11 +19,11 @@ body:
     id: kpi
     attributes:
       label: Tidslinje og nøgletal
-      description: Nedetid regnes fra fejlen begyndte, til servicen var genoprettet, som i docs/kpi.md
+      description: Nedetid regnes fra fejlen begyndte, til servicen var genoprettet, som i docs/kpi.md. Skriv tider som ÅÅÅÅ-MM-DD HH:MM UTC, for en fejl kan vare flere døgn
       value: |
         - Fejlen begyndte:
         - Detekteret:            (MTTD = detekteret − begyndt)
-        - Kvitteret:             (MTTA = kvitteret − detekteret)
+        - Kvitteret:             (MTTA = kvitteret − detekteret; kvitteret = issuet fik en ansvarlig)
         - Genoprettet:           (MTTR = nedetid = genoprettet − begyndt)
         - Ramte ladesteder (site_id):
         - Forbrug af platformens error budget (SLO 99,5 % pr. måned):
