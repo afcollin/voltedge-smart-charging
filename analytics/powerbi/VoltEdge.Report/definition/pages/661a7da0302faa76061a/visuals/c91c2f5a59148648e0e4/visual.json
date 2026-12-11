@@ -1,0 +1,131 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.13.0/schema.json",
+  "name": "c91c2f5a59148648e0e4",
+  "position": {
+    "x": 1160,
+    "y": 600,
+    "z": 5000,
+    "height": 450,
+    "width": 720,
+    "tabOrder": 5000
+  },
+  "visual": {
+    "visualType": "clusteredColumnChart",
+    "drillFilterOtherVisuals": true,
+    "query": {
+      "queryState": {
+        "Y": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_site_hour"
+                    }
+                  },
+                  "Property": "Gennemsnitlig spotpris (kr./kWh)"
+                }
+              },
+              "queryRef": "fact_site_hour.Gennemsnitlig spotpris (kr./kWh)",
+              "nativeQueryRef": "Gennemsnitlig spotpris (kr./kWh)",
+              "displayName": "Gennemsnit"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_site_hour"
+                    }
+                  },
+                  "Property": "Vægtet indkøbspris (kr./kWh)"
+                }
+              },
+              "queryRef": "fact_site_hour.Vægtet indkøbspris (kr./kWh)",
+              "nativeQueryRef": "Vægtet indkøbspris (kr./kWh)",
+              "displayName": "Vægtet efter forbrug"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fact_site_hour"
+                    }
+                  },
+                  "Property": "Spotpris i spidslasttimer (kr./kWh)"
+                }
+              },
+              "queryRef": "fact_site_hour.Spotpris i spidslasttimer (kr./kWh)",
+              "nativeQueryRef": "Spotpris i spidslasttimer (kr./kWh)",
+              "displayName": "I spidslasttimer"
+            }
+          ]
+        }
+      }
+    },
+    "objects": {
+      "labels": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Spotpris (kr./kWh): gennemsnit, vægtet og i spidslasttimer'"
+                }
+              }
+            },
+            "fontSize": {
+              "expr": {
+                "Literal": {
+                  "Value": "14D"
+                }
+              }
+            },
+            "bold": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "fontColor": {
+              "solid": {
+                "color": {
+                  "expr": {
+                    "Literal": {
+                      "Value": "'#0B2534'"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

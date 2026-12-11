@@ -1,0 +1,39 @@
+table dim_charge_point
+	lineageTag: 315c0f81-2b59-413f-8c6b-8d14b1557c1b
+
+	column charge_point_id
+		dataType: string
+		lineageTag: 89ae3ef3-9fca-43be-b4ab-f7e9cbb7bb54
+		summarizeBy: none
+		sourceColumn: charge_point_id
+
+	column site_id
+		dataType: string
+		lineageTag: 2c26b797-fbb2-44e8-af87-16ff0d16457f
+		summarizeBy: none
+		sourceColumn: site_id
+
+	column vendor
+		dataType: string
+		lineageTag: 49e11134-0ec9-4c13-8462-1757a5c1ff3b
+		summarizeBy: none
+		sourceColumn: vendor
+
+	column max_power_kw
+		dataType: double
+		lineageTag: bc93cce6-5a11-47d3-8b60-9533a5cef394
+		summarizeBy: none
+		sourceColumn: max_power_kw
+
+	partition dim_charge_point = m
+		mode: import
+		source =
+				let
+				    Kilde = Csv.Document(File.Contents(WarehouseFolder & "\dim_charge_point.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Overskrifter = Table.PromoteHeaders(Kilde, [PromoteAllScalars = true]),
+				    Typer = Table.TransformColumnTypes(Overskrifter, {{"charge_point_id", type text}, {"site_id", type text}, {"vendor", type text}, {"max_power_kw", type number}}, "en-US")
+				in
+				    Typer
+
+	annotation PBI_ResultType = Table
+
