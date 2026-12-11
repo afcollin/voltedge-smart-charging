@@ -284,7 +284,7 @@ nettilslutning, ti ladestandere på 11 kW) med operator-nøglen. Findes det alle
 genbruges det. Demo-ladestederne kan ikke fyldes: hver bil skal have mindst 1,4 kW, så 80 kW rækker til 57 biler.
 
 Bilerne ankommer én ad gangen og beder om 11 kW. Ladestanderne sender målinger, og tildelingen udskrives efter
-hver bil:
+hver bil. Scenariet kræver mindst otte ledige ladestandere og stopper med en fejl, hvis der er færre:
 
 | Bil | Tildelt pr. bil | Hvorfor |
 |---|---|---|
@@ -293,11 +293,13 @@ hver bil:
 | 7 | 1,5 kW | 11 / 7 = 1,57 kW, rundet ned til 0,1 kW, så summen aldrig overstiger 11 kW |
 | 8 | afvist (409 `SiteAtCapacity`) | 11 / 8 = 1,375 kW er under minimum 1,4 kW |
 
-Til sidst kører bilerne igen, og effekten fordeles på de tilbageværende. Simulatoren stopper alle de
-sessioner, den har startet, så den kan køres igen og igen.
+Til sidst kører bilerne igen, og effekten fordeles på de tilbageværende. Simulatoren rører kun sine egne
+ladesessioner: deres id begynder med `SIM-`. Den stopper dem, den har startet, også hvis kørslen stopper halvvejs,
+og ved starten stopper den `SIM-`-ladesessioner fra en tidligere kørsel, der blev afbrudt. Ladesessioner, den ikke
+selv har startet, lader den være, så den kan køres igen og igen.
 
-**Kør kun simulatoren mod lokal eller staging, aldrig mod production.** Den opretter et testladested og
-sessioner, som ville blandes med kundernes data og KPI'er.
+**Kør kun simulatoren mod lokal eller staging, aldrig mod production.** Testladestedet og dets ladesessioner
+bliver liggende i databasen for altid, fordi API'et ikke har noget endpoint til at slette dem.
 
 ```bash
 python simulator/simulate.py --url http://localhost:8000 \

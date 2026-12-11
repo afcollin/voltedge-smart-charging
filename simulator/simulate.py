@@ -9,6 +9,8 @@ bil 2 giver 5,5 kW hver, og bil 7 giver 1,5 kW hver (11 / 7 = 1,57 kW, men fair_
 summen aldrig overstiger nettilslutningen). Bil 8 afvises med SiteAtCapacity (11 / 8 = 1,375 kW < 1,4 kW).
 Til sidst kører bilerne igen, og den frigivne effekt fordeles på de tilbageværende.
 
+Simulatoren rører kun ladesessioner, hvis id begynder med SIM-. Andres ladesessioner på ladestedet lader den være.
+
 Kør kun mod lokal eller staging, aldrig mod production:
 
     python simulator/simulate.py --url http://localhost:8000 --device-key local-device-key \
@@ -37,8 +39,11 @@ CARS = 8  # én bil mere, end ladestedet kan have: den sidste afvises
 Transport = Callable[[str, str, dict | None, dict[str, str]], tuple[int, dict | list | None]]
 
 
+SIM_PREFIX = "SIM-"  # simulatoren rører kun ladesessioner, hvis id begynder sådan
+
+
 class SimulationError(Exception):
-    """API'et svarede noget, scenariet ikke forventede."""
+    """API'et svarede noget, scenariet ikke forventede, eller kunne ikke nås."""
 
 
 def http_transport(base_url: str, timeout: float = 10) -> Transport:
@@ -52,7 +57,13 @@ def http_transport(base_url: str, timeout: float = 10) -> Transport:
                 status, raw = response.status, response.read()
         except urllib.error.HTTPError as error:  # 4xx og 5xx er svar, ikke netværksfejl
             status, raw = error.code, error.read()
-        return status, json.loads(raw) if raw else None
+        except (urllib.error.URLError, TimeoutError) as error:
+            reason = getattr(error, "reason", error)
+            raise SimulationError(f"Kan ikke nå API'et på {base_url}: {reason}") from error
+        try:
+            return status, json.loads(raw) if raw else None
+        except json.JSONDecodeError as error:
+            raise SimulationError(f"API'et svarede {status} uden gyldig JSON på {method} {path}") from error
 
     return send
 
@@ -113,7 +124,7 @@ def kw(value: float) -> str:
 
 
 def describe(site: dict) -> str:
-    """Tildelingen lige nu, fx '7 biler: 1,57 kW hver (i alt 11,00 af 11,00 kW)'."""
+    """Tildelingen lige nu, fx '7 biler: 1,50 kW hver (i alt 10,50 af 11,00 kW)'."""
     allocated = [s["allocated_kw"] for s in site["active_sessions"]]
     total = f"i alt {kw(site['total_allocated_kw'])} af {kw(site['grid_capacity_kw'])} kW"
     if not allocated:
@@ -134,18 +145,22 @@ def evening_peak(api: Api, site_id: str = SIM_SITE_ID, out: Callable[[str], None
         raise SimulationError(f"Kunne ikke oprette {site_id}: {status} {data}")
 
     site = api.get_site(site_id)
-    for leftover in site["active_sessions"]:  # fx fra en kørsel, der blev afbrudt
-        api.stop_session(site_id, leftover["session_id"], energy_kwh=0)
-        out(f"Stoppede sessionen {leftover['session_id']} fra en tidligere kørsel")
+    for leftover in site["active_sessions"]:  # kun simulatorens egne, fx fra en kørsel, der blev afbrudt
+        if leftover["session_id"].startswith(SIM_PREFIX):
+            api.stop_session(site_id, leftover["session_id"], energy_kwh=0)
+            out(f"Stoppede ladesessionen {leftover['session_id']} fra en tidligere kørsel")
+    site = api.get_site(site_id)  # hent igen, så de frigivne ladestandere tæller som ledige
     charge_points = [cp["charge_point_id"] for cp in site["charge_points"] if cp["status"] == "AVAILABLE"]
+    if len(charge_points) < CARS:
+        raise SimulationError(f"{site_id} har kun {len(charge_points)} ledige ladestandere, scenariet kræver {CARS}")
 
-    run = uuid.uuid4().hex[:12]  # nye session-id'er hver gang, ellers er start idempotent (samme id = samme session)
-    started: list[str] = []
-    summary: dict = {"accepted": 0, "rejected": [], "allocations": []}
+    run = uuid.uuid4().hex[:12]  # nye id'er hver gang, ellers er start idempotent (samme id = samme ladesession)
+    started: list[tuple[int, str, str]] = []  # (bil, session_id, charge_point_id)
+    summary: dict = {"accepted": 0, "rejected": [], "allocations": [], "departures": []}
     try:
         out(f"\nAftenen begynder. Hver bil beder om {CAR_KW} kW.")
         for car, charge_point_id in enumerate(charge_points[:CARS], start=1):
-            session_id = f"SIM-{run}-{car:02d}"
+            session_id = f"{SIM_PREFIX}{run}-{car:02d}"
             status, data = api.start_session(site_id, session_id, charge_point_id, CAR_KW)
             if status == 409 and (data or {}).get("error") == "SiteAtCapacity":
                 summary["rejected"].append(car)
@@ -153,23 +168,39 @@ def evening_peak(api: Api, site_id: str = SIM_SITE_ID, out: Callable[[str], None
                 continue
             if status != 201:
                 raise SimulationError(f"Bil {car} kunne ikke starte: {status} {data}")
-            started.append(session_id)
+            started.append((car, session_id, charge_point_id))
             summary["accepted"] += 1
             site = api.get_site(site_id)
-            for session in site["active_sessions"]:  # ladestanderne måler det, de har fået tildelt
-                api.meter_value(site_id, session["charge_point_id"], session["allocated_kw"])
+            own = {session_id for _, session_id, _ in started}
+            for session in site["active_sessions"]:  # simulatorens ladestandere måler det, de har fået tildelt
+                if session["session_id"] in own:
+                    api.meter_value(site_id, session["charge_point_id"], session["allocated_kw"])
             summary["allocations"].append([s["allocated_kw"] for s in site["active_sessions"]])
             out(f"Bil {car} ved {charge_point_id}: {describe(site)}")
 
         out("\nBilerne kører igen, og effekten fordeles på de tilbageværende.")
         while started:
-            session_id = started.pop(0)
-            stopped = api.stop_session(site_id, session_id, energy_kwh=round(CAR_KW / 2, 1))
-            out(f"{stopped['charge_point_id']} kører: {describe(api.get_site(site_id))}")
+            car, session_id, charge_point_id = started[0]
+            api.stop_session(site_id, session_id, energy_kwh=round(CAR_KW / 2, 1))
+            started.pop(0)  # først når ladesessionen er stoppet, ellers bliver den ikke ryddet op
+            site = api.get_site(site_id)
+            summary["departures"].append([s["allocated_kw"] for s in site["active_sessions"]])
+            out(f"Bil {car} ved {charge_point_id} kører: {describe(site)}")
     finally:
-        for session_id in started:  # ryd op, hvis scenariet stoppede halvvejs
-            api.stop_session(site_id, session_id, energy_kwh=0)
+        _clean_up(api, site_id, [session_id for _, session_id, _ in started], out)
     return summary
+
+
+def _clean_up(api: Api, site_id: str, session_ids: list[str], out: Callable[[str], None]) -> None:
+    """Stopper simulatorens ladesessioner, hvis scenariet stoppede halvvejs.
+
+    Hver ladesession prøves for sig, og en fejl her må ikke skjule den fejl, der stoppede scenariet.
+    """
+    for session_id in session_ids:
+        try:
+            api.stop_session(site_id, session_id, energy_kwh=0)
+        except SimulationError as error:
+            out(f"Kunne ikke stoppe ladesessionen {session_id}: {error}. Den stoppes ved næste kørsel")
 
 
 SCENARIOS = {"evening-peak": evening_peak}
@@ -195,9 +226,6 @@ def main(argv: list[str] | None = None) -> int:
         SCENARIOS[args.scenario](api, args.site)
     except SimulationError as error:
         print(f"Simuleringen stoppede: {error}", file=sys.stderr)
-        return 1
-    except urllib.error.URLError as error:
-        print(f"Kan ikke nå API'et på {args.url}: {error.reason}", file=sys.stderr)
         return 1
     return 0
 
