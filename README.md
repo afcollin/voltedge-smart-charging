@@ -240,6 +240,8 @@ pytest --cov=app
 | `tests/test_concurrency.py` | integration | Optimistisk låsning: to instanser kan ikke bryde kapacitetsinvarianten |
 | `tests/test_adapters.py` | integration | Seed, indlæsning af ML-model, vejr-API med fallback, webhook |
 | `tests/test_postman.py` | struktur | Postman-collectionens mapper, variabler og tests på hvert kald |
+| `tests/test_ml_train.py` | unit | Evalueringsmål, tidsbaseret split, prognosetemperatur |
+| `tests/test_ml_model.py` | integration | Den gemte ML-model: kontrakt, `/health` og prognoser for demo-ladestederne |
 | `tests/test_simulator.py` | integration | Simulatorens scenarie mod API'et: omfordeling, `SiteAtCapacity` for bil 8, genbrug og oprydning |
 
 Lokalt kører integrationstestene mod SQLite. I pipelinen kører de mod en rigtig **PostgreSQL** (`TEST_DATABASE_URL`).
@@ -402,7 +404,8 @@ Alle kunde- og stednavne er opdigtede.
 app/domain/      domænemodel: aggregat, entiteter, value objects, events, domain services
 app/             application service, API, persistering, adaptere (ML, vejr, notifikation), sikkerhed
 data/            datagenerator, eksterne vejrdata og demodata
-models/          trænet ML-model (load_forecast.joblib)
+ml/              træning og evaluering af ML-modellen (resultater i ml/evaluering.md)
+models/          trænet ML-model (load_forecast.joblib), beskrevet i docs/modelkort.md
 tests/           unit-, integrations-, sikkerheds-, samtidigheds- og adaptertests
 postman/         Postman-collection og lokalt environment (API-test, køres med Newman i pipelinen)
 simulator/       simulerer ladestandere på et ladested (scenariet evening-peak)
