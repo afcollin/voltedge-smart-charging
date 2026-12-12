@@ -1,0 +1,24 @@
+model Model
+	culture: da-DK
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: en-US
+	valueFilterBehavior: independent
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation __PBI_TimeIntelligenceEnabled = 0
+
+annotation PBI_ProTooling = ["DevMode"]
+
+annotation PBI_QueryOrder = ["dim_date","dim_site","dim_charge_point","fact_session","fact_site_hour","fact_fault","WarehouseFolder"]
+
+ref table dim_date
+ref table dim_site
+ref table dim_charge_point
+ref table fact_session
+ref table fact_site_hour
+ref table fact_fault
+
+ref cultureInfo da-DK
+

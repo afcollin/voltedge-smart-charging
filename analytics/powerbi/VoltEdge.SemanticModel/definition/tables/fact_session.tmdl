@@ -1,0 +1,124 @@
+table fact_session
+	lineageTag: 5edc04e7-efff-4379-9aa1-346c277b42f4
+
+	measure Ladesessioner = COUNTROWS ( fact_session )
+		formatString: #,0
+		displayFolder: KPI 3 Mistede ankomster
+		lineageTag: 8e9e7884-59a2-4e39-b7af-9606aca62926
+
+	measure 'Leveret energi, sessioner (kWh)' = SUM ( fact_session[energy_kwh] )
+		formatString: #,0
+		displayFolder: KPI 5 Energi og omsætning
+		lineageTag: aa29659f-61a4-487d-8094-7d2c0dc643bf
+
+	measure 'Omsætning (kr.)' = SUM ( fact_session[revenue_dkk] )
+		formatString: #,0
+		displayFolder: KPI 5 Energi og omsætning
+		lineageTag: 204087e0-118e-4712-b0c2-37f476c41ddd
+
+	measure 'Omsætning pr. kWh' = DIVIDE ( [Omsætning (kr.)], [Leveret energi, sessioner (kWh)] )
+		formatString: #,0.00
+		displayFolder: KPI 5 Energi og omsætning
+		lineageTag: e5f5d731-fe38-4d5f-b7da-f2f2db98c472
+
+	measure 'Vækst i leveret energi' =
+			VAR Nu = [Leveret energi, sessioner (kWh)]
+			VAR SidsteAar =
+			    CALCULATE (
+			        [Leveret energi, sessioner (kWh)],
+			        SAMEPERIODLASTYEAR ( dim_date[date] )
+			    )
+			RETURN
+			    -- Tomt felt i måneder uden data (ellers ville de vise -100 %)
+			    IF ( NOT ISBLANK ( Nu ), DIVIDE ( Nu - SidsteAar, SidsteAar ) )
+		formatString: 0.0%
+		displayFolder: KPI 5 Energi og omsætning
+		lineageTag: c4b1da1e-53e3-4a33-b515-cef4639f7029
+
+	column session_id
+		dataType: string
+		lineageTag: 168274df-a37c-4849-853e-1f0be5b587dc
+		summarizeBy: none
+		sourceColumn: session_id
+
+	column date_key
+		dataType: int64
+		isHidden
+		lineageTag: 57c0d147-c220-475a-a6b0-1f91f233364e
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column site_id
+		dataType: string
+		isHidden
+		lineageTag: 547d8de4-8331-47fb-81eb-193a83df3c42
+		summarizeBy: none
+		sourceColumn: site_id
+
+	column charge_point_id
+		dataType: string
+		lineageTag: fa79129f-d300-49e3-bd57-45012b22b065
+		summarizeBy: none
+		sourceColumn: charge_point_id
+
+	column plug_in_at
+		dataType: dateTime
+		lineageTag: 683ddf77-0c1c-47b2-ba0a-28be38670b29
+		summarizeBy: none
+		sourceColumn: plug_in_at
+
+	column plug_out_at
+		dataType: dateTime
+		lineageTag: a96d6652-8bc2-428f-8eb7-6c26d4abded5
+		summarizeBy: none
+		sourceColumn: plug_out_at
+
+	column requested_kw
+		dataType: double
+		lineageTag: c7998e5b-1345-4fa7-8200-db1cb3294fdc
+		summarizeBy: none
+		sourceColumn: requested_kw
+
+	column wanted_kwh
+		dataType: double
+		lineageTag: 64853518-27e4-4f03-858f-0ea14e6d4410
+		summarizeBy: none
+		sourceColumn: wanted_kwh
+
+	column energy_kwh
+		dataType: double
+		lineageTag: 8924a79d-1ff4-4451-a372-c1aa11884aa5
+		summarizeBy: none
+		sourceColumn: energy_kwh
+
+	column peak_kw
+		dataType: double
+		lineageTag: 878aa459-adee-49ef-a00b-ec63cbdf93c9
+		summarizeBy: none
+		sourceColumn: peak_kw
+
+	column payment_type
+		dataType: string
+		lineageTag: d5e874ba-1a30-4329-8afe-23564dedd13b
+		summarizeBy: none
+		sourceColumn: payment_type
+
+	column revenue_dkk
+		dataType: double
+		lineageTag: db1a5b2d-afbe-418e-b1a1-e7a0908f216e
+		summarizeBy: none
+		sourceColumn: revenue_dkk
+
+	partition fact_session = m
+		mode: import
+		source =
+				let
+				    Kilde = Csv.Document(File.Contents(WarehouseFolder & "\fact_session.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Overskrifter = Table.PromoteHeaders(Kilde, [PromoteAllScalars = true]),
+				    Tider = Table.TransformColumns(Overskrifter, {{"plug_in_at", each DateTimeZone.RemoveZone(DateTimeZone.FromText(_)), type datetime}, {"plug_out_at", each DateTimeZone.RemoveZone(DateTimeZone.FromText(_)), type datetime}}),
+				    Typer = Table.TransformColumnTypes(Tider, {{"session_id", type text}, {"date_key", Int64.Type}, {"site_id", type text}, {"charge_point_id", type text}, {"requested_kw", type number}, {"wanted_kwh", type number}, {"energy_kwh", type number}, {"peak_kw", type number}, {"payment_type", type text}, {"revenue_dkk", type number}}, "en-US")
+				in
+				    Typer
+
+	annotation PBI_ResultType = Table
+
