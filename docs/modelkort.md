@@ -4,7 +4,8 @@
 |---|---|
 | **Model** | `lf-2026-12-10` (filen `models/load_forecast.joblib`) |
 | **Type** | Gradient boosting, 95 %-kvantil (`HistGradientBoostingRegressor`, scikit-learn 1.9.1) |
-| **Ejer** | Jonas Hundebøll Nielsen (i VoltEdge: den produktansvarlige for Load Management) |
+| **Ejer** | Produktejeren for Load Management, som godkender en ny modelversion (som i `docs/governance.md`) |
+| **Modelansvarlig** | Jonas Hundebøll Nielsen (træning, evaluering og dette modelkort) |
 | **Risikoklasse (AI-forordningen)** | Minimal risiko, se begrundelsen nedenfor |
 | **Træning og evaluering** | [ml/train.py](../ml/train.py), resultater i [ml/evaluering.md](../ml/evaluering.md) |
 
@@ -20,8 +21,9 @@ spidslastplan, hvor hver bil højst får 11 kW.
 
 **Modellen må ikke bruges til:**
 - **At vise den forventede belastning.** Modellen forudsiger et højt, men realistisk niveau, som belastningen
-  skulle holde sig under i 95 % af timerne. API'ets felt `expected_kw` ligger derfor bevidst for højt, og det
-  skal fremgå, hvis tallet vises i Power BI.
+  skulle holde sig under i 95 % af timerne. API'ets felt `expected_kw` ligger derfor bevidst for højt. Power
+  BI-rapporten bruger det ikke, men den leverede effekt fra datawarehouset. Skal prognosen vises senere, skal
+  det fremgå, at den er et højt skøn.
 - **At vurdere, om et ladested skal have større nettilslutning.** Det kræver en model, der forudsiger gennemsnittet.
 - **At beskytte elnettet.** Det gør fordelingsreglen i domænet, uanset hvad modellen siger (se "Risikoklasse").
 
@@ -88,10 +90,14 @@ være højrisiko (bilag III, punkt 2). Det mener vi ikke, den er:
 1. **Modellen har ingen direkte sikkerhedsfunktion.** `Site` og `fair_share` i `app/domain/model.py` sørger for,
    at den tildelte effekt aldrig overstiger nettilslutningen. Det gælder også, hvis modellen tager fejl eller
    mangler.
-2. **En fejl giver dårligere service, ikke fare.** Modellen kan kun udløse et loft på 11 kW pr. bil. Den kan ikke
-   give en bil mere effekt, end fordelingsreglen tillader.
-3. **EU-Kommissionens vejledning peger samme vej.** Den nævner prognoser for energiforbrug til optimering af
-   elnettet som et eksempel *uden for* højrisiko, fordi de centrale sikkerhedsfunktioner håndteres separat.
+2. **En fejl giver et driftstab, ikke fare for personer.** Modellen kan kun udløse et loft på 11 kW pr. bil. Den
+   kan ikke give en bil mere effekt, end fordelingsreglen tillader. En unødig alarm får bilerne til at lade
+   langsommere. En overset spidslast kan koste en sprunget sikring eller en effekttarif, og det er de
+   omkostninger, `ml/evaluering.md` regner med.
+3. **Kommissionens høringsudkast peger samme vej.** Udkastet til retningslinjer om højrisiko (maj 2026, ikke
+   vedtaget) nævner prognoser for energiforbrug til optimering af elnettet som et eksempel *uden for*
+   højrisiko, fordi sikkerhedsfunktionerne håndteres et andet sted. Vi bruger det kun som støtte. Grundlaget er
+   forordningens tekst, som i `docs/governance.md`.
 
 **Det, der taler imod:** spidslastplanen træder i kraft automatisk, uden at et menneske godkender den. Får modellen
 senere direkte indflydelse på nettilslutningen eller på netselskabets styring, skal klassifikationen laves om. Så
@@ -107,7 +113,7 @@ gælder fra 2. december 2027, efter at fristen er udskudt.
 - Fejler modellen, bruges fallback, og det skrives i loggen.
 
 Kilder: [AI-forordningen, (EU) 2024/1689](https://eur-lex.europa.eu/eli/reg/2024/1689/oj),
-[Kommissionens eksempler på kritisk infrastruktur](https://ai-act-service-desk.ec.europa.eu/en/critical-infrastructure)
+[Kommissionens eksempler på kritisk infrastruktur fra høringsudkastet](https://ai-act-service-desk.ec.europa.eu/en/critical-infrastructure)
 og [White & Case om den udskudte frist](https://www.whitecase.com/insight-alert/eu-ai-omnibus-enters-force-amending-ai-act).
 
 ## Drift og gentræning
@@ -117,6 +123,9 @@ og [White & Case om den udskudte frist](https://www.whitecase.com/insight-alert/
 - modellen finder under 60 % af spidslasttimerne på boligladestederne over en måned (foreslået grænse),
 - `FEATURES`, scikit-learn-versionen eller forholdet mellem de to priser ændres, eller
 - der kommer en ny type ladested.
+
+**Modellen er allerede klar til at blive trænet igen.** Den kender kun data til 31. august 2026. Vi afleverer
+alligevel den testede model, for en model trænet på september-november ville ikke have en testperiode tilbage.
 
 **Sådan gøres det:**
 1. Flyt datoerne for træning, validering og test øverst i `ml/train.py`, og hent nye vejrprognoser med
