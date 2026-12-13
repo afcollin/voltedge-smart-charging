@@ -8,7 +8,7 @@ afgør, om effekten pr. bil skal begrænses i de kommende timer, så ladestedet 
 | | |
 |---|---|
 | Strategisk mål (casen A3) | 3 *Data-driven services* (load forecasting) og 1 *Scale operations* |
-| Udfordringer (casen A4) | A4.2 begrænset load forecasting, A4.3 spidsbelastning morgen/aften og om vinteren, A4.1 ladestandere, der ikke overholder grænsen |
+| Udfordringer (casen A4) | A4.2 begrænset load forecasting, A4.3 skalering og driftsstabilitet: spidsbelastning morgen/aften og om vinteren og manuel incident-håndtering, A4.1 ladestandere, der ikke overholder grænsen |
 | Kritiske kapabiliteter | Load Management, Charging Session Management, Energy Data Management |
 | Bounded context | Load Management (core). Charging Session Billing og Customer & Contract er separate contexts |
 
