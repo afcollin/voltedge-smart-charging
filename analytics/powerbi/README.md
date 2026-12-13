@@ -62,7 +62,10 @@ Tallene er afstemt med kontrolværdierne i `docs/kpi.md` afsnit 4. For hele peri
 1,20 kr./kWh. For 2026 er den leverede energi 704.373 kWh, 17,4 % mere end januar-november 2025.
 
 Pr. kvartal er der højst to ladesteder under SLA, fx to i 2026 K1 (Aalborg Havnefront og Fjordlog depot Kolding)
-og ingen i 2026 K4. Temperaturdiagrammet medtager timerne, der starter kl. 17, 18, 19 og 20 dansk tid
+og ingen i 2026 K4. Står kvartalsmenuen på "Alle", viser kortet SLA'en for hele året: 1 ladested under SLA i 2026
+(Fjordlog depot Kolding), selv om Aalborg Havnefront lå under SLA i både K1 og K2. Vælg derfor et kvartal for at se
+SLA'en, som kontrakten opgør den. 2026 K4 dækker kun oktober og november, fordi data slutter 30. november.
+Temperaturdiagrammet medtager timerne, der starter kl. 17, 18, 19 og 20 dansk tid
 (`time_lokal` < 21), altså tarifspidsen kl. 17-21. Under 0 °C er udnyttelsen 25,8 % mod 21,9 % ved 10-15 °C.
 
 ## AI-brug
