@@ -12,6 +12,16 @@ afgør, om effekten pr. bil skal begrænses i de kommende timer, så ladestedet 
 | Kritiske kapabiliteter | Load Management, Charging Session Management, Energy Data Management |
 | Bounded context | Load Management (core). Charging Session Billing og Customer & Contract er separate contexts |
 
+**Løsningen kører i Azure Container Apps:**
+
+| Miljø | Swagger | Health check |
+|---|---|---|
+| Staging | [/docs](https://ca-voltedge-staging.salmonsmoke-0fc0b85d.francecentral.azurecontainerapps.io/docs) | [/health](https://ca-voltedge-staging.salmonsmoke-0fc0b85d.francecentral.azurecontainerapps.io/health) |
+| Production | [/docs](https://ca-voltedge-prod.salmonsmoke-0fc0b85d.francecentral.azurecontainerapps.io/docs) | [/health](https://ca-voltedge-prod.salmonsmoke-0fc0b85d.francecentral.azurecontainerapps.io/health) |
+
+`/health` viser miljø, database og den ML-model, der kører. Alle andre endpoints kræver en API-nøgle. Analyser,
+KPI'er, governance og drift er beskrevet i dokumenterne under [Dokumentation](#dokumentation).
+
 ## Arkitektur
 
 ```mermaid
@@ -373,6 +383,17 @@ az login
 review fra et andet gruppemedlem → merge til den beskyttede `main`. Issues med acceptkriterier kobles til
 PR'er med `Closes #n`. Arbejdsgangen for gruppen står i [CLAUDE.md](CLAUDE.md) og tidsplanen i [TIDSPLAN.md](TIDSPLAN.md).
 
+### Logning, overvågning, fejlhåndtering og rollback
+
+| Hensyn | Sådan | Mere |
+|---|---|---|
+| Logning | Én JSON-linje pr. hændelse på stdout med `request_id` (`app/logging_setup.py`), samlet i Log Analytics. Domain events gemmes append-only i `domain_events` og kan hentes på `GET /api/v1/events` | [drift.md 3.2](docs/drift.md#32-detektering) |
+| Overvågning | Health probes på `/health` (API og database). Azure Monitor-alarmer i production ved 5xx-svar inden for 5 minutter og ved mere end 2 genstarter på 15 minutter, sendt som e-mail til driften. `GridCapacityExceeded`, `ChargePointFaulted` og `PeakRiskDetected` varsles i loggen og i driftens Teams-kanal, når en webhook er sat op (`app/notifier.py`) | [drift.md 3.2](docs/drift.md#32-detektering) |
+| Fejlhåndtering | Brud på forretningsregler giver 404, 409 eller 422 med fejlens navn. Uventede fejl giver 500 uden interne detaljer, men med `request_id`, så fejlen kan findes i loggen. ML-modellen falder tilbage til et sæsonbaseret gennemsnit og vejr-API'et til normaltemperaturer | [Runbook 2 og 3](docs/drift.md#4-runbooks) |
+| Robusthed | Optimistisk låsning med versionsnummer og ét nyt forsøg, så to instanser ikke kan overskride nettilslutningen sammen (`tests/test_concurrency.py`). Start af en ladesession er idempotent på `session_id`. Production kører på 1-2 instanser | [Domænemodel](#domænemodel) |
+| Rollback | Hver deploy er en ny revision. Forrige image (`sha-<commit>`) kan sættes i drift igen, eller ændringen rulles tilbage med `git revert` på `main` | Tabellen ovenfor |
+| Incidents | Roller (RACI), alvorsgrader, eskalering, post incident review og tre runbooks | [docs/drift.md](docs/drift.md) |
+
 ## Brug af AI i koden
 
 Koden er udviklet med **agentic coding** i [Claude Code](https://claude.com/claude-code) (model Claude Opus 5.5)
@@ -398,6 +419,41 @@ med samme fordelingsregel som domænet, fejl på ladestandere og priser. Tempera
 man i drift kun kender en vejrprognose (hentes igen med `python -m ml.train --hent-vejrprognoser`).
 Alle kunde- og stednavne er opdigtede.
 
+## Analytics og BI
+
+Analysedelen er en **uafhængig cold path**: den læser kildedata og eksterne data, ikke API'et, så dashboardet
+virker, selv om den operationelle løsning er nede.
+
+```bash
+python -m analytics.etl     # bronze → silver → gold i analytics/warehouse/
+```
+
+- **Datawarehouse** ([analytics/README.md](analytics/README.md)): ETL i tre lag (bronze, silver, gold) til et
+  stjerneskema med `dim_date`, `dim_site`, `dim_charge_point`, `fact_session`, `fact_site_hour` og `fact_fault`.
+  Spotpriser fra Energi Data Service og temperaturer fra Open-Meteo kobles på timeniveau. Rækker med fejl havner i
+  karantæne, og hver faktatabel afstemmes, før gold udskiftes.
+- **KPI'er** ([docs/kpi.md](docs/kpi.md)): fælles definitioner af fx spidslasttime og oppetid og seks KPI'er med
+  DAX: udnyttelse af nettilslutningen, spidslasttimer, mistede ankomster, oppetid mod SLA, leveret energi og
+  omsætning og energiomkostning ved spotpris.
+- **Power BI-dashboard** ([analytics/powerbi/README.md](analytics/powerbi/README.md)): to sider,
+  *Ledelsesoverblik* og *Kapacitet og spidslast*, gemt som Power BI Project (tekstfiler i Git). Begge sider kan
+  ses uden Power BI i [docs/figurer/powerbi-dashboard.pdf](docs/figurer/powerbi-dashboard.pdf).
+
+![Power BI: Kapacitet og spidslast](docs/figurer/powerbi-kapacitet-og-spidslast.png)
+
+## Dokumentation
+
+| Dokument | Indhold |
+|---|---|
+| [docs/kpi.md](docs/kpi.md) | Fælles definitioner, seks KPI'er med DAX, datagrundlag og kontrolværdier |
+| [analytics/README.md](analytics/README.md) | Datawarehouse og ETL: datakilder og lineage, grain og relationer, datakvalitet og afstemning |
+| [analytics/powerbi/README.md](analytics/powerbi/README.md) | Power BI-dashboardet: brugere, beslutninger, datamodel og opdatering |
+| [ml/evaluering.md](ml/evaluering.md) | ML-modellen: data og opdeling, modeller, evaluering i kroner og valg af kvantil |
+| [docs/modelkort.md](docs/modelkort.md) | Modelkort: formål, features, resultater, bias, begrænsninger, risikoklasse, drift og gentræning |
+| [docs/governance.md](docs/governance.md) | Dataejerskab, datakvalitet, GDPR, AI-forordningen og NIS2 |
+| [docs/drift.md](docs/drift.md) | Overdragelse til drift: RACI, incident management og runbooks |
+| [CLAUDE.md](CLAUDE.md) og [TIDSPLAN.md](TIDSPLAN.md) | Gruppens arbejdsgang med Claude Code og tidsplanen |
+
 ## Projektstruktur
 
 ```
@@ -410,6 +466,7 @@ tests/           unit-, integrations-, sikkerheds-, samtidigheds- og adaptertest
 postman/         Postman-collection og lokalt environment (API-test, køres med Newman i pipelinen)
 simulator/       simulerer ladestandere på et ladested (scenariet evening-peak)
 analytics/       datawarehouse (ETL til gold-tabeller) og Power BI-dashboardet i analytics/powerbi
+docs/            KPI'er, governance, drift og runbooks, modelkort og figurer
 infra/           Bicep og udrulningsscript til Azure
 .github/         CI/CD, deploy pr. miljø, issue- og PR-skabeloner, Dependabot
 ```
