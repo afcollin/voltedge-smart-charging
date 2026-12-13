@@ -24,7 +24,7 @@ context, der skaber data, ejer dem.
 | Ladested og ladestandere | `sites`, `charge_points` (`app/persistence.py`) | Driftschefen | Driftskoordinator (opretter og retter stamdata) | Platformteamet (PostgreSQL i Azure, `infra/main.bicep`) |
 | Ladesession (effekttildeling) | `charging_sessions`, `domain_events` | Produktejeren for Load Management | Driftskoordinator | Platformteamet |
 | Målinger | `site_hourly_load` (timegennemsnit af målt effekt pr. ladested) | Driftschefen | Dataanalytiker i BI-teamet | Platformteamet |
-| Prognoser og spidslastplaner | `load_forecasts` og modelfilen `models/load_forecast.joblib`, som leveres med issue #2 | Produktejeren for Load Management, som også godkender en ny modelversion | Den modelansvarlige (træning, evaluering i `ml/evaluering.md` og modelkortet, som leveres med issue #2) | Platformteamet |
+| Prognoser og spidslastplaner | `load_forecasts` og modelfilen `models/load_forecast.joblib` (version `lf-2026-12-10`) | Produktejeren for Load Management, som også godkender en ny modelversion | Den modelansvarlige (træning, evaluering i `ml/evaluering.md` og modelkortet `docs/modelkort.md`) | Platformteamet |
 | Kunder og kontrakter | CRM, en anden bounded context (`customers.csv`, `contracts.csv`) | Salgschefen | Kundeansvarlige | CRM-systemets driftsansvarlige |
 | Datawarehouse og KPI'er | Gold-tabellerne fra `analytics/etl.py`, definitionerne i `docs/kpi.md` (issue #4) | BI-ansvarlig | Dataanalytiker i BI-teamet (definitioner og kvalitetsregler) | BI-teamet |
 
@@ -132,9 +132,9 @@ opbevaringsfrist som ladesessionerne.
 ## 4. AI-forordningen
 
 Fra prognose til handling er der tre dele (`app/domain/forecasting.py`). De klassificeres hver for sig med de
-fem spørgsmål fra forløb 5, dag 5. Modellen er trænet og evalueret (`ml/train.py`, `ml/evaluering.md`), men
-modelfilen leveres først med issue #2. Indtil da bruger API'et fallback, og vurderingen gælder modellen, når
-den er taget i brug.
+fem spørgsmål fra forløb 5, dag 5. Modellen er trænet og evalueret (`ml/train.py`, `ml/evaluering.md`) og beskrevet i modelkortet
+(`docs/modelkort.md`). Modelversionen `lf-2026-12-10` blev sat i drift i production 13. december 2026. Mangler
+eller fejler modellen, bruger API'et fallback.
 
 | System | Klasse | Begrundelse | Krav |
 |---|---|---|---|
@@ -207,7 +207,7 @@ hvad løsningen har i dag. Dertil kommer en brugsanvisning til driften (artikel 
 |---|---|---|
 | Risikostyring (artikel 9) | Denne vurdering og evalueringen af, hvad fejl koster (`ml/evaluering.md`) | En løbende proces med en ejer |
 | Data og datastyring (artikel 10) | Kvalitetsreglerne i afsnit 2 og kontrakten `FEATURES` mellem træning og drift. Evalueringen viser ydeevnen pr. type ladested | Træningsdata er syntetiske. Rigtige data skal undersøges for skævheder mellem ladesteder |
-| Teknisk dokumentation (artikel 11) | `ml/evaluering.md` | Modelkortet `docs/modelkort.md`, som leveres med issue #2, og dokumentation efter bilag IV |
+| Teknisk dokumentation (artikel 11) | `ml/evaluering.md` og modelkortet `docs/modelkort.md` | Dokumentation efter bilag IV |
 | Logning (artikel 12) | Hver prognose gemmes i `load_forecasts` og som eventet `LoadForecastCreated` med `source`, `model_version` og `fallback_reason`. Kæden `LoadForecastCreated → PeakRiskDetected → PeakPlanApplied` er bundet sammen med `causation_id` (`forecast_and_plan()` i `app/service.py`) | Hvilke input modellen fik, hvem der startede prognosen, og en fastlagt opbevaringstid |
 | Menneskeligt tilsyn (artikel 14) | Driften starter prognosen (`X-Operator-Key`). `PeakRiskDetected` skrives i loggen og sendes til driftens webhook, hvis den er sat op (`app/notifier.py`) | Driften kan ikke afvise eller ophæve en spidslastplan for ét ladested. Planen anvendes automatisk. I Azure er webhooken ikke sat op, så varslet er kun en loglinje |
 | Nøjagtighed, robusthed og cybersikkerhed (artikel 15) | Fallback, og prognosen begrænses til det, ladestanderne fysisk kan levere | Overvågning af modellens nøjagtighed i drift. Modelfilen indlæses uden kontrol af, at den er uændret (`app/ml_adapter.py`). Loftet lægges først på, når effekten fordeles igen, så biler, der allerede lader, beholder deres effekt, indtil en ladesession starter eller slutter |
@@ -224,8 +224,8 @@ løsningen bruges hos kunder.
 
 | Element (forløb 5, dag 5) | Status i løsningen |
 |---|---|
-| Ejer og godkendelse | Produktejeren for Load Management ejer modellen (afsnit 1). En ny modelversion kommer i drift gennem pull request, pipeline og godkendelse før production. Ingen modelversion er sat i drift endnu |
-| Modelkort | Mangler: `docs/modelkort.md` leveres med issue #2. Risikoklassen dér skal være den samme som her |
+| Ejer og godkendelse | Produktejeren for Load Management ejer modellen (afsnit 1). En ny modelversion kommer i drift gennem pull request, pipeline og godkendelse før production. Sådan kom `lf-2026-12-10` i drift 13. december 2026 |
+| Modelkort | `docs/modelkort.md` beskriver formål, data, resultater, bias pr. ladestedstype, begrænsninger og gentræning. Risikoklassen dér er den samme som her: minimal risiko |
 | Beslutningslog | Domain events viser prognosens kilde, modelversion og højeste time, og hvilken plan der fulgte. Hele prognosen time for time ligger i `load_forecasts`. Ingen af dem viser, hvem der startede prognosen |
 | Overvågning | Mangler: ingen måling af nøjagtighed eller data drift i drift |
 | AI-register | Mangler: tabellen øverst i dette afsnit er første udkast |
@@ -283,7 +283,7 @@ Også uden for loven stiller kunderne kravene videre. Casen (A2) nævner robusth
 | Logning | Kald til API'et logges som én JSON-linje med tid, klientens IP-adresse, endpoint, statuskode og `request_id` (vellykkede kald til `/health` udelades), og afviste kald logges som sikkerhedshændelser. Domain events gemmes append-only med `causation_id`, så en beslutning kan spores tilbage | `app/main.py` (`audit_log`), `app/security.py`, `app/logging_setup.py`, `app/domain/events.py`, `app/persistence.py` | Loggen viser ikke, hvem der kaldte, fordi nøglerne er fælles. Append-only er kun sikret i koden, ikke i databasen. Logs gemmes i 30 dage |
 | Robusthed | Rate limiting, fallback for model og vejr, optimistisk låsning med ét nyt forsøg, health check, og en fejlende notifikationskanal vælter ikke effekttildelingen. Production skalerer ikke ned til nul (mindst én instans) | `app/security.py`, `app/domain/forecasting.py`, `app/weather.py`, `app/service.py`, `app/notifier.py`, `infra/main.bicep` | Rate limiting tæller pr. instans. Ingen redundans: staging og production deler én databaseserver uden høj tilgængelighed, og backup gemmes i 7 dage uden geo-redundans. Tilbagerulning er en manuel kommando (README) |
 | Sikker udvikling og forsyningskæde | Sikkerhedsscanningen i pipelinen kører på hver pull request: hemmeligheder (gitleaks), statisk analyse (bandit), kendte sårbarheder i afhængigheder (pip-audit) og angrebstest af den kørende API (OWASP ZAP). Dependabot åbner hver uge pull requests med opdateringer, og `main` er beskyttet: pipelinen skal være grøn før merge | `.github/workflows/ci-cd.yml`, `.github/dependabot.yml` | Ingen scanning af container-imaget. Fund fra OWASP ZAP stopper ikke pipelinen, men gemmes som rapport. Krav til leverandørerne af ladestandere og OCPP-gatewayen |
-| Hændelseshåndtering | Overskredet nettilslutning, ladestander i fejl og varslet spidslast skrives i loggen og sendes til driftens webhook, hvis den er sat op. Alarmer på serverfejl og genstarter sender mail i production | `app/notifier.py`, `infra/modules/environment.bicep` | Webhooken er ikke sat op i Azure, og alarmerne går til den, der sidst udrullede, ikke til en vagt. Proces for underretning inden for 24 og 72 timer (driftsdokumentationen, issue #6) |
+| Hændelseshåndtering | Overskredet nettilslutning, ladestander i fejl og varslet spidslast skrives i loggen og sendes til driftens webhook, hvis den er sat op. Alarmer på serverfejl og genstarter sender mail i production | `app/notifier.py`, `infra/modules/environment.bicep` | Webhooken er ikke sat op i Azure, og alarmerne går til den, der sidst udrullede, ikke til en vagt. Processen for underretning inden for 24 og 72 timer står i `docs/drift.md`, afsnit 3.5, men er ikke afprøvet |
 
 ### Afvejning: sikkerhed og compliance over for hastighed og forretningsbehov
 
