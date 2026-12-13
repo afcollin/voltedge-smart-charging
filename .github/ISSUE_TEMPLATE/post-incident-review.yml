@@ -1,0 +1,57 @@
+name: Post Incident Review (PIR)
+description: Blameless gennemgang efter en løst SEV1- eller SEV2-incident, så den samme incident ikke sker igen
+title: "PIR: "
+labels: ["drift"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Holdes senest 5 arbejdsdage efter en SEV1- eller SEV2-incident (`docs/drift.md`, afsnit 3.7).
+        Vi beskriver systemer og processer, ikke personer.
+  - type: input
+    id: incident
+    attributes:
+      label: Incident-issue
+      placeholder: "#42"
+    validations:
+      required: true
+  - type: textarea
+    id: kpi
+    attributes:
+      label: Tidslinje og nøgletal
+      description: Nedetid regnes fra fejlen begyndte, til servicen var genoprettet, som i docs/kpi.md. Skriv tider som ÅÅÅÅ-MM-DD HH:MM UTC, for en fejl kan vare flere døgn
+      value: |
+        - Fejlen begyndte:
+        - Detekteret:            (MTTD = detekteret − begyndt)
+        - Kvitteret:             (MTTA = kvitteret − detekteret; kvitteret = issuet fik en ansvarlig)
+        - Genoprettet:           (MTTR = nedetid = genoprettet − begyndt)
+        - Ramte ladesteder (site_id):
+        - Forbrug af platformens error budget (SLO 99,5 % pr. måned):
+    validations:
+      required: true
+  - type: textarea
+    id: root-cause
+    attributes:
+      label: Rodårsag (5 × hvorfor)
+    validations:
+      required: true
+  - type: textarea
+    id: learnings
+    attributes:
+      label: Hvad gik godt, og hvad kan forbedres?
+  - type: textarea
+    id: actions
+    attributes:
+      label: Tiltag
+      description: Hvert tiltag oprettes som et issue med ejer og deadline
+      value: |
+        - [ ] Test, der genskaber fejlen, så pipelinen fanger den fremover
+        - [ ] Ny eller justeret alarm, så fejlen opdages hurtigere
+        - [ ] Opdatering af runbook (docs/drift.md)
+  - type: checkboxes
+    id: blameless
+    attributes:
+      label: Kultur
+      options:
+        - label: Reviewet er blameless og fokuserer på systemer og processer
+          required: true

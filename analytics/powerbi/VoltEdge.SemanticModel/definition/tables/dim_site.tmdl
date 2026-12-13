@@ -1,0 +1,74 @@
+table dim_site
+	lineageTag: 71a6277a-0fb8-4b44-9818-36264818b912
+
+	measure SLA-mål = MIN ( dim_site[sla_uptime_pct] ) / 100
+		formatString: 0.0%
+		displayFolder: KPI 4 Oppetid og SLA
+		lineageTag: ae2d0216-c199-44d4-a5a8-df15bb1f76ca
+
+	column site_id
+		dataType: string
+		lineageTag: d22b99aa-611e-43ae-a4d6-ed2735c3cd48
+		summarizeBy: none
+		sourceColumn: site_id
+
+	column site_name
+		dataType: string
+		lineageTag: c124575a-98fd-428b-93c8-a8519200db96
+		summarizeBy: none
+		sourceColumn: site_name
+
+	column customer_id
+		dataType: string
+		lineageTag: 9ba7adfd-1f24-430c-a266-ebd800bb1e98
+		summarizeBy: none
+		sourceColumn: customer_id
+
+	column customer_name
+		dataType: string
+		lineageTag: c65d6c7b-7f98-4dbf-a34a-5c647ac0ebd6
+		summarizeBy: none
+		sourceColumn: customer_name
+
+	column segment
+		dataType: string
+		lineageTag: e83e6bcb-2d45-4867-83e2-3b316aeb72c3
+		summarizeBy: none
+		sourceColumn: segment
+
+	column city
+		dataType: string
+		lineageTag: 375520dc-5918-4a8f-9e7f-daa5541a2615
+		summarizeBy: none
+		sourceColumn: city
+
+	column site_type
+		dataType: string
+		lineageTag: 1639b8e5-cd69-48d2-90b7-8d021fc2bb65
+		summarizeBy: none
+		sourceColumn: site_type
+
+	column grid_capacity_kw
+		dataType: double
+		lineageTag: b5658945-b3be-44a7-ad54-82439fa32867
+		summarizeBy: none
+		sourceColumn: grid_capacity_kw
+
+	column sla_uptime_pct
+		dataType: double
+		lineageTag: f4c4b9da-9d27-42dc-b216-8e31dcb0ef51
+		summarizeBy: none
+		sourceColumn: sla_uptime_pct
+
+	partition dim_site = m
+		mode: import
+		source =
+				let
+				    Kilde = Csv.Document(File.Contents(WarehouseFolder & "\dim_site.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Overskrifter = Table.PromoteHeaders(Kilde, [PromoteAllScalars = true]),
+				    Typer = Table.TransformColumnTypes(Overskrifter, {{"site_id", type text}, {"site_name", type text}, {"customer_id", type text}, {"customer_name", type text}, {"segment", type text}, {"city", type text}, {"site_type", type text}, {"grid_capacity_kw", type number}, {"sla_uptime_pct", type number}}, "en-US")
+				in
+				    Typer
+
+	annotation PBI_ResultType = Table
+

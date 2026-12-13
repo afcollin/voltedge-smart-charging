@@ -1,0 +1,115 @@
+table fact_fault
+	lineageTag: 1d4b0787-503d-4d67-959b-272fa6802400
+
+	measure 'Nedetid (min)' = SUM ( fact_fault[downtime_minutes] )
+		formatString: #,0
+		displayFolder: KPI 4 Oppetid og SLA
+		lineageTag: 140b0253-0066-4ba2-9879-787664d3cc13
+
+	measure Ladestander-minutter =
+			-- Det antal minutter, ladestanderne tilsammen kunne have været i drift.
+			-- Regnes pr. ladested: antal ladestandere × antal timer med data × 60.
+			SUMX (
+			    VALUES ( dim_site[site_id] ),
+			    VAR Ladested = dim_site[site_id]
+			    VAR Ladestandere =
+			        COUNTROWS ( FILTER ( dim_charge_point, dim_charge_point[site_id] = Ladested ) )
+			    VAR Timer = CALCULATE ( COUNTROWS ( fact_site_hour ) )
+			    RETURN Ladestandere * Timer * 60
+			)
+		formatString: #,0
+		displayFolder: KPI 4 Oppetid og SLA
+		lineageTag: 5b57390c-7577-474d-8f44-48b106ae07fc
+
+	measure Oppetid =
+			-- Tomt felt i perioder uden data (ellers ville de vise 100 % oppetid)
+			VAR Mulige = [Ladestander-minutter]
+			RETURN
+			    IF ( Mulige > 0, 1 - DIVIDE ( [Nedetid (min)], Mulige ) )
+		formatString: 0.00%
+		displayFolder: KPI 4 Oppetid og SLA
+		lineageTag: 3e6c038a-8a8b-4699-a1db-00f12ba66ab7
+
+	measure 'Ladesteder under SLA' =
+			-- Antal ladesteder, der ligger under deres eget SLA-mål i den valgte periode
+			COUNTROWS (
+			    FILTER (
+			        VALUES ( dim_site[site_id] ),
+			        -- Ladesteder uden data i perioden tælles ikke med (et tomt felt regnes ellers som 0)
+			        NOT ISBLANK ( [Oppetid] ) && [Oppetid] < [SLA-mål]
+			    )
+			) + 0
+		formatString: #,0
+		displayFolder: KPI 4 Oppetid og SLA
+		lineageTag: dcb1fe09-ec19-4001-9818-de147ba5fd48
+
+	column fault_id
+		dataType: string
+		lineageTag: 4426f9f8-d556-4fcc-b24e-dd61937f669a
+		summarizeBy: none
+		sourceColumn: fault_id
+
+	column date_key
+		dataType: int64
+		isHidden
+		lineageTag: 54d3eddb-4a05-49b4-89d6-12bd6f519994
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column site_id
+		dataType: string
+		isHidden
+		lineageTag: b10b6d11-8dc8-4080-92a7-053a3fa6fc76
+		summarizeBy: none
+		sourceColumn: site_id
+
+	column charge_point_id
+		dataType: string
+		isHidden
+		lineageTag: 18406cf8-32e2-416b-a7cd-0b8cbe042ac2
+		summarizeBy: none
+		sourceColumn: charge_point_id
+
+	column vendor
+		dataType: string
+		lineageTag: 0f7026a4-5257-4d0d-9380-7725e7c61499
+		summarizeBy: none
+		sourceColumn: vendor
+
+	column faulted_at
+		dataType: dateTime
+		lineageTag: afe62b01-3c39-45c2-bc05-f7a41327f62e
+		summarizeBy: none
+		sourceColumn: faulted_at
+
+	column recovered_at
+		dataType: dateTime
+		lineageTag: ae611c3b-6483-43c9-9544-5eb9eff6688f
+		summarizeBy: none
+		sourceColumn: recovered_at
+
+	column downtime_minutes
+		dataType: double
+		lineageTag: f97922e2-a2df-4f02-97ef-a296cd1f4380
+		summarizeBy: none
+		sourceColumn: downtime_minutes
+
+	column error_code
+		dataType: string
+		lineageTag: 6c2384fe-4054-4dd5-9516-78ad639d67bd
+		summarizeBy: none
+		sourceColumn: error_code
+
+	partition fact_fault = m
+		mode: import
+		source =
+				let
+				    Kilde = Csv.Document(File.Contents(WarehouseFolder & "\fact_fault.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Overskrifter = Table.PromoteHeaders(Kilde, [PromoteAllScalars = true]),
+				    Tider = Table.TransformColumns(Overskrifter, {{"faulted_at", each DateTimeZone.RemoveZone(DateTimeZone.FromText(_)), type datetime}, {"recovered_at", each DateTimeZone.RemoveZone(DateTimeZone.FromText(_)), type datetime}}),
+				    Typer = Table.TransformColumnTypes(Tider, {{"fault_id", type text}, {"date_key", Int64.Type}, {"site_id", type text}, {"charge_point_id", type text}, {"vendor", type text}, {"downtime_minutes", type number}, {"error_code", type text}}, "en-US")
+				in
+				    Typer
+
+	annotation PBI_ResultType = Table
+

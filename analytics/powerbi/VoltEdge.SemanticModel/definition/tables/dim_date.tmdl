@@ -1,0 +1,91 @@
+table dim_date
+	lineageTag: 0c82bf2e-25eb-4467-b3bb-35f9a64331d9
+	dataCategory: Time
+
+	column date_key
+		dataType: int64
+		isHidden
+		lineageTag: 33a8da4e-6f05-4770-8cca-018bbf426d4a
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column date
+		dataType: dateTime
+		isKey
+		formatString: dd-mm-yyyy
+		lineageTag: 5cb5ae4d-4115-4f24-917f-bf1f1c7c6c70
+		summarizeBy: none
+		sourceColumn: date
+
+	column year
+		dataType: int64
+		lineageTag: 4855c886-d715-447f-9b1b-0e8e2784f03e
+		summarizeBy: none
+		sourceColumn: year
+
+	column quarter
+		dataType: int64
+		lineageTag: 82b5e8e7-b2d7-44cc-ae04-dbb5931ca22e
+		summarizeBy: none
+		sourceColumn: quarter
+
+	column month
+		dataType: int64
+		lineageTag: 27ce2da9-d2c3-40fe-9a7a-760156c8c81c
+		summarizeBy: none
+		sourceColumn: month
+
+	column day
+		dataType: int64
+		lineageTag: ef0c3c74-d28e-465d-82da-c9165b65bf2d
+		summarizeBy: none
+		sourceColumn: day
+
+	column day_of_week
+		dataType: int64
+		lineageTag: 436f8730-67ac-4723-b04a-6dc1ff6cb61a
+		summarizeBy: none
+		sourceColumn: day_of_week
+
+	column is_weekend
+		dataType: boolean
+		lineageTag: c622de71-5eeb-47c1-92ca-0058aa7b653d
+		summarizeBy: none
+		sourceColumn: is_weekend
+
+	column maaned
+		dataType: dateTime
+		formatString: mmm yyyy
+		lineageTag: ea140ec0-e042-4065-a45f-8dc8db818cf7
+		summarizeBy: none
+		sourceColumn: maaned
+
+	column kvartal
+		dataType: string
+		lineageTag: 1f4a30eb-cf32-4c1e-8490-ce5669cef359
+		summarizeBy: none
+		sourceColumn: kvartal
+		sortByColumn: kvartal_nr
+
+	column kvartal_nr
+		dataType: int64
+		isHidden
+		lineageTag: fdb03a2f-6fd6-4485-a71a-095130661cda
+		summarizeBy: none
+		sourceColumn: kvartal_nr
+
+	partition dim_date = m
+		mode: import
+		source =
+				let
+				    Kilde = Csv.Document(File.Contents(WarehouseFolder & "\dim_date.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Overskrifter = Table.PromoteHeaders(Kilde, [PromoteAllScalars = true]),
+				    Typer = Table.TransformColumnTypes(Overskrifter, {{"date_key", Int64.Type}, {"date", type date}, {"year", Int64.Type}, {"quarter", Int64.Type}, {"month", Int64.Type}, {"day", Int64.Type}, {"day_of_week", Int64.Type}, {"is_weekend", type logical}}, "en-US"),
+				    Kolonne1 = Table.AddColumn(Typer, "maaned", each Date.StartOfMonth([date]), type date),
+				    Kolonne2 = Table.AddColumn(Kolonne1, "kvartal", each Text.From([year]) & " K" & Text.From([quarter]), type text),
+				    Kolonne3 = Table.AddColumn(Kolonne2, "kvartal_nr", each [year] * 10 + [quarter], Int64.Type)
+				in
+				    Kolonne3
+
+	annotation PBI_ResultType = Table
+

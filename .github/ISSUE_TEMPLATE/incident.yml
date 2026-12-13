@@ -1,0 +1,73 @@
+name: Incident
+description: Registrér en incident i Load Management. Første skridt, når en incident er detekteret
+title: "[SEV?] Kort beskrivelse af påvirkningen"
+labels: ["drift"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Opret issuet, så snart incidenten er detekteret, og følg processen og runbooks'ene i `docs/drift.md`.
+        Skriv fakta om systemer og forløb, ikke om personer (blameless). Alle tider i UTC.
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Alvorsgrad
+      description: Er du i tvivl, så vælg den højeste. Graden kan sænkes senere.
+      options:
+        - "SEV1 – kritisk: API'et eller databasen er nede, eller nettilslutningen overskrides i over 15 min eller på flere ladesteder"
+        - "SEV2 – alvorlig: enkelte 5xx-svar, GridCapacityExceeded på ét ladested, flere ladestandere i fejl eller mange afviste nøgler"
+        - "SEV3 – mindre: én ladestander i fejl eller prognose i fallback"
+    validations:
+      required: true
+  - type: dropdown
+    id: runbook
+    attributes:
+      label: Runbook
+      options:
+        - "Runbook 1: GridCapacityExceeded"
+        - "Runbook 2: Prognose i fallback"
+        - "Runbook 3: API'et svarer 5xx"
+        - "Ingen runbook passer"
+    validations:
+      required: true
+  - type: input
+    id: detected
+    attributes:
+      label: Detekteret – hvornår og hvordan?
+      placeholder: "2026-12-10 16:05 UTC, alarmen alert-voltedge-prod-serverfejl"
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Påvirkning
+      description: Hvilke ladesteder (site_id), ladestandere og funktioner er ramt? Kan bilerne lade?
+    validations:
+      required: true
+  - type: input
+    id: roles
+    attributes:
+      label: Roller
+      placeholder: "Incident manager: …  Tech lead: …  Kommunikationsansvarlig: …"
+  - type: textarea
+    id: timeline
+    attributes:
+      label: Tidslinje og handlinger
+      description: Tidspunkterne bruges til KPI'erne MTTD, MTTA og MTTR (docs/drift.md, afsnit 3.8)
+      value: |
+        - ÅÅÅÅ-MM-DD HH:MM UTC Fejlen begyndte (fx første 5xx eller ChargePointFaulted)
+        - ÅÅÅÅ-MM-DD HH:MM UTC Detekteret (alarm eller varsel)
+        - ÅÅÅÅ-MM-DD HH:MM UTC Kvitteret: issuet har fået en ansvarlig (assignee)
+        - ÅÅÅÅ-MM-DD HH:MM UTC Kunde informeret
+        - ÅÅÅÅ-MM-DD HH:MM UTC Løst: servicen er genoprettet
+        - Væsentlig hændelse efter NIS2? Ja/nej. Hvis ja: tidspunkt for varsling (24 t) og underretning (72 t)
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Fund
+      description: request_id, events, KQL-resultater og svar fra /health
+  - type: textarea
+    id: communication
+    attributes:
+      label: Kommunikation til interessenter
+      description: Hvad er sendt til hvem? Hvornår kommer næste opdatering?

@@ -1,0 +1,5 @@
+expression WarehouseFolder = "C:\Users\Andreas\Projects\KEA 6. Semester\6.3 Eksamensopgave repo\analytics\warehouse\gold" meta [IsParameterQuery = true, Type = "Text", IsParameterQueryRequired = true]
+	lineageTag: 5f7d1246-888a-4c31-9103-72aec32838c7
+
+	annotation PBI_ResultType = Text
+
