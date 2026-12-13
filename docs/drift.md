@@ -4,7 +4,8 @@ Dokumentet beskriver, hvordan Load Management (smart charging) overdrages fra ud
 der har ansvaret for hvad (RACI), hvordan en incident håndteres, og hvad driften konkret gør i de tre mest
 sandsynlige situationer (runbooks). Det hører til rapportens afsnit 5 (drift og overdragelse).
 
-VoltEdge har i dag problemet, at incident-håndtering ofte kræver manuel indsats (casen A4.3). Løsningen tager
+VoltEdge har i dag problemet, at incident-håndtering ofte kræver manuel indsats (casen A4.3 *Skalering og
+driftsstabilitet*, der også nævner spidsbelastning og manglende standard for logning, metrics og alarmer). Løsningen tager
 fat i det på tre måder: hændelser, der kræver handling, opdages automatisk og sendes til driften
 (`app/notifier.py`), alle kald og hændelser logges struktureret, så de kan søges i Log Analytics, og hvert
 almindeligt problem har en runbook med faste trin.
