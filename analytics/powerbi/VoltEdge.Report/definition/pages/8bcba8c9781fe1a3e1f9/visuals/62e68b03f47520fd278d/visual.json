@@ -6,7 +6,7 @@
     "y": 20,
     "z": 1000,
     "height": 95,
-    "width": 380,
+    "width": 180,
     "tabOrder": 1000
   },
   "visual": {
@@ -102,7 +102,7 @@
                           [
                             {
                               "Literal": {
-                                "Value": "2025L"
+                                "Value": "2026L"
                               }
                             }
                           ]

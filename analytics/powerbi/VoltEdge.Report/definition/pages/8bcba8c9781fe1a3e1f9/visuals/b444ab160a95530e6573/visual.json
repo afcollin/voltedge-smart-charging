@@ -32,7 +32,7 @@
               {
                 "textRuns": [
                   {
-                    "value": "Hvordan udvikler efterspørgslen sig, og overholder vi SLA'en? Syntetiske data, januar 2025 til november 2026",
+                    "value": "Hvordan udvikler efterspørgslen sig, og overholder vi SLA'en? SLA'en opgøres pr. kvartal. Syntetiske data, januar 2025 til november 2026",
                     "textStyle": {
                       "fontSize": "13pt",
                       "color": "#475569"

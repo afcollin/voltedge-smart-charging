@@ -16,7 +16,7 @@ dashboardet kan ses uden Power BI Desktop.
 
 | Side | Bruger | Beslutning | Visualiseringer |
 |---|---|---|---|
-| **Ledelsesoverblik** | Ledelsen og de kundeansvarlige | *Strategisk:* Hvordan udvikler efterspørgslen sig? *Taktisk:* Overholder vi SLA'en over for kunden? | Seks KPI-kort, leveret energi pr. måned med vækst i forhold til året før, tabel pr. ladested med udnyttelse, spidslast, mistede ankomster, oppetid og SLA-mål |
+| **Ledelsesoverblik** | Ledelsen og de kundeansvarlige | *Strategisk:* Hvordan udvikler efterspørgslen sig? *Taktisk:* Overholder vi SLA'en over for kunden? | Seks KPI-kort, leveret energi pr. måned med vækst i forhold til året før, tabel pr. ladested med udnyttelse, spidslast, mistede ankomster, oppetid og SLA-mål. Filtre for år og kvartal, fordi SLA'en opgøres pr. kvartal (KPI 4) |
 | **Kapacitet og spidslast** | Driftschefen og de kundeansvarlige | *Taktisk:* Hvilke ladesteder har brug for større nettilslutning eller flere ladestandere? *Strategisk:* Hvad koster spidslast? | Heatmap over udnyttelse pr. ugedag og klokkeslæt (dansk tid), punktdiagram med spidslasttimer mod mistede ankomster, udnyttelse mod temperatur kl. 17-21 og spotpris i spidslasttimer |
 
 Punktdiagrammet er sidens vigtigste: et ladested højt oppe har mange spidslasttimer og peger på **større
@@ -60,6 +60,10 @@ ikke sat op i projektet, fordi data er syntetiske.
 Tallene er afstemt med kontrolværdierne i `docs/kpi.md` afsnit 4. For hele perioden er der 463 spidslasttimer (2025:
 149, 2026: 314), og spotprisen er i gennemsnit 0,76 kr./kWh, vægtet efter forbrug 0,84 kr./kWh og i spidslasttimerne
 1,20 kr./kWh. For 2026 er den leverede energi 704.373 kWh, 17,4 % mere end januar-november 2025.
+
+Pr. kvartal er der højst to ladesteder under SLA, fx to i 2026 K1 (Aalborg Havnefront og Fjordlog depot Kolding)
+og ingen i 2026 K4. Temperaturdiagrammet medtager timerne, der starter kl. 17, 18, 19 og 20 dansk tid
+(`time_lokal` < 21), altså tarifspidsen kl. 17-21. Under 0 °C er udnyttelsen 25,8 % mod 21,9 % ved 10-15 °C.
 
 ## AI-brug
 
