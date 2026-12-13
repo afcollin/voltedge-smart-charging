@@ -203,7 +203,7 @@
                   },
                   "Right": {
                     "Comparison": {
-                      "ComparisonKind": 4,
+                      "ComparisonKind": 3,
                       "Left": {
                         "Column": {
                           "Expression": {
