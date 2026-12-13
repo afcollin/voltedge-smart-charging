@@ -29,7 +29,7 @@ udviklingsteamets ansvar, og drift/NOC godkender overdragelsen.
 | Strukturerede logs i Log Analytics | `log-voltedge-…`, tabellen `ContainerAppConsoleLogs_CL` | På plads |
 | Runbooks og incident-proces | dette dokument | På plads |
 | Issue-skabeloner til incident og post incident review | `.github/ISSUE_TEMPLATE/` | På plads |
-| ML-modellen udrullet, så prognosen ikke kører på fallback | `models/load_forecast.joblib` (issue #2) | Kommer med issue #2 |
+| ML-modellen udrullet, så prognosen ikke kører på fallback | `models/load_forecast.joblib` (issue #2) | På plads: `/health` viser `model:<version>` |
 | Driftens API-nøgle (`X-Operator-Key`) udleveret til NOC | Key Vault: `production-operator-api-key` | Ved overdragelsen |
 
 ## 2. Roller og ansvar (RACI)
@@ -264,8 +264,7 @@ stadig, og `PeakRiskPolicy` beslutter stadig spidslastplanen, men på et dårlig
 | `ingen model indlæst` | Modelfilen findes ikke i imaget, eller den kunne ikke indlæses ved opstart |
 | `modelfejl: <fejltype>` | Modellen er indlæst, men fejlede på netop denne prognose |
 
-**Alvorsgrad:** SEV3. Indtil ML-modellen fra issue #2 er udrullet, er fallback den forventede tilstand og ikke
-en incident.
+**Alvorsgrad:** SEV3. ML-modellen fra issue #2 er udrullet, så fallback er en afvigelse, der skal undersøges.
 
 1. **Tjek health.** Ved `ingen model indlæst` viser `/health` `"model": "fallback"` i stedet for
    `"model": "model:<version>"`. Ved `modelfejl` er modellen indlæst, så `/health` viser stadig `model:<version>`.
