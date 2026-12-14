@@ -1,5 +1,5 @@
 # API og domæne (runtime). Versionerne er låst, så alle miljøer kører præcis det samme.
-fastapi==0.165.2
+fastapi==0.167.0
 uvicorn==0.56.0
 SQLAlchemy==2.1.10
 psycopg[binary]==3.3.9
