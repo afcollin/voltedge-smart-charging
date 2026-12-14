@@ -29,6 +29,18 @@ def test_missing_or_wrong_key_is_rejected(client):
     assert client.get("/api/v1/sites", headers={"X-Operator-Key": "forkert-noegle"}).status_code == 401
 
 
+def test_openapi_contract_describes_both_keys(client):
+    """Kontrakten skal vise begge nøgler, og hvert endpoint skal kræve den rigtige (published language)."""
+    spec = client.get("/openapi.json").json()
+    schemes = spec["components"]["securitySchemes"]
+    assert schemes["DeviceKey"]["name"] == "X-Device-Key"
+    assert schemes["OperatorKey"]["name"] == "X-Operator-Key"
+    paths = spec["paths"]
+    assert paths["/api/v1/sites/{site_id}/sessions"]["post"]["security"] == [{"DeviceKey": []}]
+    assert paths["/api/v1/sites/{site_id}/sessions"]["get"]["security"] == [{"OperatorKey": []}]
+    assert paths["/api/v1/sites"]["post"]["security"] == [{"OperatorKey": []}]
+
+
 def test_health_needs_no_key(client):
     assert client.get("/health").status_code == 200
 
