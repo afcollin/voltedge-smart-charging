@@ -41,6 +41,18 @@ def test_openapi_contract_describes_both_keys(client):
     assert paths["/api/v1/sites"]["post"]["security"] == [{"OperatorKey": []}]
 
 
+def test_openapi_examples_work_on_the_demo_data(client):
+    """Swagger fylder eksemplerne ind ved "Try it out", så de skal være gyldige og pege på demodata."""
+    props = client.get("/openapi.json").json()["components"]["schemas"]["SessionStartIn"]["properties"]
+    example = {name: props[name]["examples"][0] for name in ("session_id", "charge_point_id", "requested_kw")}
+    assert example == {"session_id": "TEST-1", "charge_point_id": "CP-AAR-01-01", "requested_kw": 11}
+    site = site_body("VE-AAR-01", charge_points=1)
+    site["charge_points"][0]["charge_point_id"] = "CP-AAR-01-01"
+    assert client.post("/api/v1/sites", json=site, headers=operator()).status_code == 201
+    response = client.post("/api/v1/sites/VE-AAR-01/sessions", json=example, headers=device())
+    assert response.status_code == 201
+
+
 def test_health_needs_no_key(client):
     assert client.get("/health").status_code == 200
 
