@@ -29,7 +29,7 @@ jobs:
       # Integrationstestene kører mod en rigtig PostgreSQL, ikke kun SQLite (underviserens feedback)
       TEST_DATABASE_URL: postgresql+psycopg://voltedge:ci-test-password@localhost:5432/voltedge_test
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -48,7 +48,7 @@ jobs:
     name: Sikkerhedsscanning (DevSecOps)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # hele historikken, så secret scanning også finder hemmeligheder i gamle commits
       - name: Secret scanning - hemmeligheder i git-historikken (gitleaks)
@@ -76,7 +76,7 @@ jobs:
       OPERATOR_API_KEY: ci-operator-key
       RATE_LIMIT_PER_MINUTE: "0" # slået fra i CI, så DAST-scanningen ikke bremses af 429-svar
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Byg og start test-miljøet (API, PostgreSQL og demodata)
         run: docker compose up -d --build --wait db api
