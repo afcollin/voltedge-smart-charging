@@ -21,13 +21,17 @@ from fastapi.security import APIKeyHeader
 
 logger = logging.getLogger("app.security")
 
+# Hver nøgle har sit eget scheme_name. Ellers hedder begge "APIKeyHeader" i OpenAPI-kontrakten, den ene
+# overskriver den anden, og Swagger kan kun sende operator-nøglen.
 device_key_header = APIKeyHeader(
     name="X-Device-Key",
+    scheme_name="DeviceKey",
     auto_error=False,
     description="Nøgle for ladestandere (via OCPP-gatewayen): sessioner, målinger og fejl",
 )
 operator_key_header = APIKeyHeader(
     name="X-Operator-Key",
+    scheme_name="OperatorKey",
     auto_error=False,
     description="Nøgle for driften: ladesteder, prognoser og events",
 )

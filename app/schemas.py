@@ -37,8 +37,10 @@ class SiteIn(BaseModel):
 
 
 class SessionStartIn(BaseModel):
-    session_id: str = Field(pattern=SESSION_ID, description="Ladestanderens transaktions-id (OCPP)")
-    charge_point_id: str = Field(pattern=CHARGE_POINT_ID)
+    session_id: str = Field(
+        pattern=SESSION_ID, description="Ladestanderens transaktions-id (OCPP)", examples=["TEST-1"]
+    )
+    charge_point_id: str = Field(pattern=CHARGE_POINT_ID, examples=["CP-AAR-01-01"])
     requested_kw: float = Field(ge=1.4, le=400, description="Den effekt, bilen beder om", examples=[11])
     started_at: datetime | None = Field(default=None, description="Udelades: serverens tid (UTC)")
 
@@ -49,8 +51,8 @@ class SessionStopIn(BaseModel):
 
 
 class MeterValueIn(BaseModel):
-    charge_point_id: str = Field(pattern=CHARGE_POINT_ID)
-    power_kw: float = Field(ge=0, le=1000, description="Målt effekt lige nu (OCPP MeterValues)")
+    charge_point_id: str = Field(pattern=CHARGE_POINT_ID, examples=["CP-AAR-01-01"])
+    power_kw: float = Field(ge=0, le=1000, description="Målt effekt lige nu (OCPP MeterValues)", examples=[11])
     measured_at: datetime | None = None
 
 
