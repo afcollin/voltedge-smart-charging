@@ -19,8 +19,11 @@ afgør, om effekten pr. bil skal begrænses i de kommende timer, så ladestedet 
 | Staging | [/docs](https://ca-voltedge-staging.salmonsmoke-0fc0b85d.francecentral.azurecontainerapps.io/docs) | [/health](https://ca-voltedge-staging.salmonsmoke-0fc0b85d.francecentral.azurecontainerapps.io/health) |
 | Production | [/docs](https://ca-voltedge-prod.salmonsmoke-0fc0b85d.francecentral.azurecontainerapps.io/docs) | [/health](https://ca-voltedge-prod.salmonsmoke-0fc0b85d.francecentral.azurecontainerapps.io/health) |
 
-`/health` viser miljø, database og den ML-model, der kører. Alle andre endpoints kræver en API-nøgle. Analyser,
-KPI'er, governance og drift er beskrevet i dokumenterne under [Dokumentation](#dokumentation).
+`/health` viser miljø, database og den ML-model, der kører. Alle andre endpoints kræver en API-nøgle. Lokalt
+bruges testnøglerne i `.env.example` (se [Kom i gang](#kom-i-gang)). Analyser, KPI'er, governance og drift er
+beskrevet i dokumenterne under [Dokumentation](#dokumentation).
+
+**Videodemo (9 min):** <https://youtu.be/-kw_EdoyBPo>. Gruppen viser løsningen og fortæller om sine egne dele.
 
 ## Arkitektur
 
