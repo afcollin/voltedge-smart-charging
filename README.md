@@ -396,13 +396,20 @@ PR'er med `Closes #n`. Arbejdsgangen for gruppen står i [CLAUDE.md](CLAUDE.md) 
 
 ## Brug af AI i koden
 
-Koden er udviklet med **agentic coding** i [Claude Code](https://claude.com/claude-code) (model Claude Opus 5.5)
-i VS Code. Arbejdsgangen:
+Koden er udviklet med **agentic coding** i VS Code med to værktøjer:
+
+| Værktøj | Brugt af | Til |
+|---|---|---|
+| [Claude Code](https://claude.com/claude-code) (model Claude Opus 5.5) | Andreas, Jonas, Jonathan og Oscar | Domæne, API, pipeline og Azure, ML-modellen, KPI'er og governance, Postman, simulator og drift, Power BI |
+| [Codex](https://openai.com/codex) (OpenAI) | Simon | Datawarehouse og ETL (`analytics/etl.py`, PR #17 og #22) |
+
+Arbejdsgangen:
 
 - Hver opgave er et GitHub-issue med acceptkriterier. Issuet er agentens opgavebeskrivelse.
 - Gruppemedlemmet, der står som forfatter på en commit, har selv drevet agenten fra sin egen GitHub-konto,
-  kørt testene og fået ændringen forklaret (se [CLAUDE.md](CLAUDE.md)). Commits lavet med agenten har
-  `Co-Authored-By: Claude`, så det fremgår af historikken, hvad agenten har bidraget med.
+  kørt testene og fået ændringen forklaret (se [CLAUDE.md](CLAUDE.md)). Commits lavet med en agent har
+  `Co-Authored-By: Claude` eller `Co-Authored-By: Codex`, så det fremgår af historikken, hvad agenten har
+  bidraget med. Én af Simons commits mangler linjen, men hans pull requests oplyser, at Codex er brugt.
 - Alt AI-genereret kode er kontrolleret med automatiske tests (unit, integration mod PostgreSQL, sikkerhed),
   lint, SAST/SCA/DAST i pipelinen og review fra et andet gruppemedlem før merge.
 - ML-modellen i løsningen (belastningsprognosen) er en del af den faglige besvarelse og beskrives i rapporten,
